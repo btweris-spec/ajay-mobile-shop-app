@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,8 +103,8 @@ fun HomeScreen(
                             Text(if (state.liveOnline) "LIVE CATALOG" else "OFFLINE CACHE", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("RAEBARELI · UNOWORLD UNIVERSAL SUPPORT", color = Color(0xFFFCD34D), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
+                        Text("RAEBARELI · UNOWORLD UNIVERSAL SUPPORT", color = Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                     TextButton(onClick = onRefresh) { Text("Sync", color = Color.White, fontWeight = FontWeight.Bold) }
                 }
@@ -132,8 +133,8 @@ fun HomeScreen(
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                Text("Categories", color = Color(0xFF0F172A), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Categories", color = Color(0xFF0F172A), fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                 Text("${categories.size} categories · ${categories.sumOf { it.brands.size }} brands live", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
@@ -149,9 +150,9 @@ fun HomeScreen(
         }
         item {
             Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(14.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(14.dp)).padding(16.dp)) {
-                Text("CONTACT & SUPPORT", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Text("CONTACT & SUPPORT", color = Brand, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("AJAY MOBILE SHOP", color = Color(0xFF0F172A), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("AJAY MOBILE SHOP", color = Color(0xFF0F172A), fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                 Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP - 229001", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

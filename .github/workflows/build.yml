@@ -61,6 +61,7 @@ jobs:
         with:
           tag_name: latest
           name: "UNOWORLD Latest"
+          make_latest: true
           files: |
             release/UNOWORLD-*.apk
             release/latest.json
