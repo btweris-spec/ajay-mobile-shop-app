@@ -19,7 +19,6 @@ jobs:
       - name: Decode keystore
         run: |
           printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > app/keystore.jks
-          ls -lh app/keystore.jks
 
       - name: Build APK and AAB
         env:

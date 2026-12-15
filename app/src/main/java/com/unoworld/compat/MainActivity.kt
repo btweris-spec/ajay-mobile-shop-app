@@ -1,5 +1,7 @@
 package com.unoworld.compat
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,9 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,10 +40,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+fun openUrl(context: android.content.Context, url: String) {
+    runCatching {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(i)
+    }
+}
+
 @Composable
 fun UnoworldApp(vm: CatalogViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
     var screen by remember { mutableStateOf("home") }
     var activeCategory by remember { mutableStateOf<ModelCategory?>(null) }
     var activeBrand by remember { mutableStateOf<ModelBrand?>(null) }
@@ -51,7 +61,7 @@ fun UnoworldApp(vm: CatalogViewModel) {
         "home" -> HomeScreen(
             state = state,
             onCategory = { cat -> activeCategory = cat; activeBrand = null; screen = "brands" },
-            onWhatsApp = { uri.openUri("https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2") },
+            onWhatsApp = { openUrl(context, "https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2") },
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
             onSeller = { screen = "seller" }
@@ -59,8 +69,8 @@ fun UnoworldApp(vm: CatalogViewModel) {
         "brands" -> BrandScreen(category = activeCategory, onBack = { screen = "home" }, onBrand = { b -> activeBrand = b; screen = "models" })
         "models" -> ModelScreen(category = activeCategory, brand = activeBrand, onBack = { screen = "brands" })
         "search" -> SearchScreen(state = state, onQuery = vm::updateQuery, onBack = { screen = "home" })
-        "seller" -> SellerScreen(onBack = { screen = "home" }, uri = uri)
-        else -> FeedbackScreen(onBack = { screen = "home" }, uri = uri)
+        "seller" -> SellerScreen(onBack = { screen = "home" }, onSend = { url -> openUrl(context, url) })
+        else -> FeedbackScreen(onBack = { screen = "home" }, onOpen = { url -> openUrl(context, url) })
     }
 }
 
@@ -73,6 +83,7 @@ fun HomeScreen(
     onSearchOpen: () -> Unit,
     onSeller: () -> Unit
 ) {
+    val context = LocalContext.current
     val categories = state.catalog?.categories ?: emptyList()
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFF080F26)), contentPadding = PaddingValues(bottom = 32.dp)) {
         item {
@@ -141,9 +152,8 @@ fun HomeScreen(
                 Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP - 229001", color = Color(0xFF94A3B8), fontSize = 12.sp, lineHeight = 16.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val callUri = LocalUriHandler.current
-                    SupportChip("9651198682", Color(0xFF1D4ED8)) { callUri.openUri("tel:9651198682") }
-                    SupportChip("7992173502", Color(0xFF1D4ED8)) { callUri.openUri("tel:7992173502") }
+                    SupportChip("9651198682", Color(0xFF1D4ED8)) { openUrl(context, "tel:9651198682") }
+                    SupportChip("7992173502", Color(0xFF1D4ED8)) { openUrl(context, "tel:7992173502") }
                 }
             }
         }
@@ -151,7 +161,7 @@ fun HomeScreen(
 }
 
 @Composable
-fun SellerScreen(onBack: () -> Unit, uri: LocalUriHandler) {
+fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
     var sellerName by remember { mutableStateOf("") }
     var shopName by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("FOLDER / DISPLAY / COMBO") }
@@ -205,7 +215,7 @@ fun SellerScreen(onBack: () -> Unit, uri: LocalUriHandler) {
                             "Compatible Models: $compatible",
                             "Seller Contact: ${phone.ifBlank { "9651198682" }}"
                         ).joinToString("\n")
-                        uri.openUri("https://wa.me/919651198682?text=" + URLEncoder.encode(msg, "UTF-8"))
+                        onSend("https://wa.me/919651198682?text=" + URLEncoder.encode(msg, "UTF-8"))
                     }.padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -345,7 +355,7 @@ fun SupportChip(number: String, bg: Color, onClick: () -> Unit) {
 }
 
 @Composable
-fun FeedbackScreen(onBack: () -> Unit, uri: LocalUriHandler) {
+fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Color(0xFF080F26)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Color(0xFFF59E0B)) }
         Spacer(Modifier.height(20.dp))
@@ -354,9 +364,9 @@ fun FeedbackScreen(onBack: () -> Unit, uri: LocalUriHandler) {
         Text("Share missing models or compatibility corrections directly with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center, color = Color(0xFFCBD5E1))
         Spacer(Modifier.height(20.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF16A34A)).clickable {
-            uri.openUri("https://wa.me/919651198682?text=" + URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
+            onOpen("https://wa.me/919651198682?text=" + URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
         }.padding(14.dp), contentAlignment = Alignment.Center) { Text("WhatsApp · 9651198682", color = Color.White, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1D4ED8)).clickable { uri.openUri("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1D4ED8)).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
