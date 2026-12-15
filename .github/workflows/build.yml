@@ -21,36 +21,12 @@ jobs:
           printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > app/keystore.jks
           ls -lh app/keystore.jks
 
-      - name: Configure signing and build
+      - name: Build AAB
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          python3 - << 'PY'
-          from pathlib import Path
-          p = Path("app/build.gradle.kts")
-          s = p.read_text()
-          # Remove any existing release signingConfigs / duplicate blocks injected earlier
-          s = s.replace('signingConfig = signingConfigs.getByName("release")', 'signingConfig = signingConfigs.getByName("ciRelease")')
-          s = s.replace('create("release")', 'create("ciRelease")')
-          p.write_text(s)
-          PY
-          cat >> app/build.gradle.kts << 'GRADLE'
-
-          android {
-              signingConfigs {
-                  create("ciRelease") {
-                      storeFile = file("keystore.jks")
-                      storePassword = "${{ secrets.KEYSTORE_PASSWORD }}"
-                      keyAlias = "${{ secrets.KEY_ALIAS }}"
-                      keyPassword = "${{ secrets.KEY_PASSWORD }}"
-                  }
-              }
-              buildTypes {
-                  release {
-                      signingConfig = signingConfigs.getByName("ciRelease")
-                      isMinifyEnabled = false
-                  }
-              }
-          }
-          GRADLE
           chmod +x gradlew
           ./gradlew bundleRelease --no-daemon
 
