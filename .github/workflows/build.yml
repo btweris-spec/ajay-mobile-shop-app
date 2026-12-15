@@ -17,15 +17,26 @@ jobs:
           ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/keystore.jks
+        run: |
+          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > app/keystore.jks
+          ls -lh app/keystore.jks
 
       - name: Configure signing and build
         run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          # Remove any existing release signingConfigs / duplicate blocks injected earlier
+          s = s.replace('signingConfig = signingConfigs.getByName("release")', 'signingConfig = signingConfigs.getByName("ciRelease")')
+          s = s.replace('create("release")', 'create("ciRelease")')
+          p.write_text(s)
+          PY
           cat >> app/build.gradle.kts << 'GRADLE'
 
           android {
               signingConfigs {
-                  create("release") {
+                  create("ciRelease") {
                       storeFile = file("keystore.jks")
                       storePassword = "${{ secrets.KEYSTORE_PASSWORD }}"
                       keyAlias = "${{ secrets.KEY_ALIAS }}"
@@ -34,7 +45,7 @@ jobs:
               }
               buildTypes {
                   release {
-                      signingConfig = signingConfigs.getByName("release")
+                      signingConfig = signingConfigs.getByName("ciRelease")
                       isMinifyEnabled = false
                   }
               }
