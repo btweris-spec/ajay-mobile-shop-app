@@ -1,4 +1,4 @@
-package com.ajaymobile.universal
+package com.unoworld.compat
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel

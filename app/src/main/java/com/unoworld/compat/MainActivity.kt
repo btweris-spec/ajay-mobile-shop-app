@@ -1,4 +1,4 @@
-package com.ajaymobile.universal
+package com.unoworld.compat
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,8 +56,8 @@ fun AppRoot(vm: CatalogViewModel) {
         "home" -> LazyColumn(Modifier.fillMaxSize().background(Color.White)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AJAY MOBILE SHOP", color = Color(0xFF1D35B8), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Universal Mobile Parts Compatibility", color = Color(0xFF7A5900), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("UNOWORLD", color = Color(0xFF1D35B8), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Universal Support", color = Color(0xFF7A5900), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(16.dp))
                     Pill("Join WhatsApp Channel", Color(0xFF16A34A)) {
                         uri.openUri("https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2")
@@ -112,10 +112,10 @@ fun AppRoot(vm: CatalogViewModel) {
             TextButton(onClick = { screen = "home" }, modifier = Modifier.align(Alignment.Start)) { Text("← Back") }
             Text("Your Feedback Matters!", color = Color(0xFF1D35B8), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(12.dp))
-            Text("Share missing models with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center)
+            Text("Share missing models with UNOWORLD on WhatsApp.", textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
             Pill("WhatsApp · 9651198682", Color(0xFF16A34A)) {
-                uri.openUri("https://wa.me/919651198682?text=" + java.net.URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
+                uri.openUri("https://wa.me/919651198682?text=" + java.net.URLEncoder.encode("UNOWORLD — Model Update Request", "UTF-8"))
             }
             Spacer(Modifier.height(8.dp))
             Pill("Call · 7992173502", Color(0xFF1D35B8)) { uri.openUri("tel:7992173502") }

@@ -6,10 +6,10 @@ plugins {
 }
 
 android {
-    namespace = "com.ajaymobile.universal"
+    namespace = "com.unoworld.compat"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.ajaymobile.universal"
+        applicationId = "com.unoworld.compat"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
