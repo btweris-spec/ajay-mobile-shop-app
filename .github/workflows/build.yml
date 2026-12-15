@@ -1,5 +1,10 @@
 name: Build Android APK & AAB
+
 on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,8 +22,7 @@ jobs:
           ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Decode keystore
-        run: |
-          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > app/keystore.jks
+        run: printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > app/keystore.jks
 
       - name: Build APK and AAB
         env:
@@ -28,6 +32,17 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Prepare release files
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk release/UNOWORLD-$VERSION.apk
+          cat > release/latest.json << JSON
+          {"versionName":"$VERSION","versionCode":$CODE,"apkUrl":"https://rajmobile.shop/api/app/latest"}
+          JSON
+          ls -la release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -40,3 +55,14 @@ jobs:
         with:
           name: app-release-aab
           path: app/build/outputs/bundle/release/*.aab
+
+      - name: Publish Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "UNOWORLD Latest"
+          files: |
+            release/UNOWORLD-*.apk
+            release/latest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
