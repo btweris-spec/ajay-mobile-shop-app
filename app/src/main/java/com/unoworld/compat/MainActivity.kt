@@ -77,12 +77,14 @@ fun highlightMatch(text: String, query: String): AnnotatedString {
 fun score(model: String, query: String): Int {
     val ml = model.lowercase().trim()
     val ql = query.lowercase().trim()
-    return when {
-        ml == ql -> 0
-        ml.startsWith(ql) -> 1
-        ml.contains(ql) -> 2
-        else -> -1
-    }
+    if (ql.isEmpty()) return -1
+    if (ml == ql) return 0
+    val parts = ml.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    if (parts.contains(ql)) return 1
+    val tokenRe = Regex("(^|[^a-z0-9])" + Regex.escape(ql) + "($|[^a-z0-9])")
+    if (tokenRe.containsMatchIn(ml)) return 1
+    if (ml.contains(ql)) return 2
+    return -1
 }
 
 @Composable
