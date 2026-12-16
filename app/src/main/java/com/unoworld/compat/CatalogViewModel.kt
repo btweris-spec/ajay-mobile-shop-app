@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 @Serializable data class ModelCategory(val name: String, val brands: List<ModelBrand> = emptyList())
 @Serializable data class ModelBrand(val name: String, val models: List<String> = emptyList())
 @Serializable data class UpdateManifest(val versionName: String = "", val versionCode: Int = 0, val apkUrl: String = "")
-data class SearchHit(val category: String, val brand: String, val model: String)
+data class SearchHit(val category: String, val brand: String, val model: String, val score: Int = 0)
 data class UiState(
     val catalog: Catalog? = null,
     val query: String = "",
@@ -33,7 +33,10 @@ data class UiState(
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val cache = File(app.filesDir, "catalog_cache.json")
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -54,7 +57,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrNull()
             }
-            _state.value = _state.value.copy(catalog = live ?: local ?: _state.value.catalog, liveOnline = live != null)
+            _state.value = _state.value.copy(
+                catalog = live ?: local ?: _state.value.catalog,
+                liveOnline = live != null
+            )
         }
     }
 
@@ -75,28 +81,66 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateQuery(q: String) { _state.value = _state.value.copy(query = q, hits = search(q)) }
-    fun selectHub(key: String) { _state.value = _state.value.copy(query = key, hits = search(key)) }
+    fun updateQuery(q: String) {
+        _state.value = _state.value.copy(query = q, hits = search(q))
+    }
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun tokenMatch(hay: String, q: String): Boolean {
+        val esc = Regex.escape(q)
+        return Regex("(^|[^a-z0-9])$esc($|[^a-z0-9])", RegexOption.IGNORE_CASE).containsMatchIn(hay)
+    }
+
+    private fun lev(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (m == 0) return n
+        if (n == 0) return m
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) for (j in 1..n) {
+            dp[i][j] = minOf(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+            )
+        }
+        return dp[m][n]
+    }
+
+    private fun fuzzyMatch(hay: String, q: String): Boolean {
+        val h = norm(hay)
+        val t = norm(q)
+        if (t.length < 3) return false
+        if (h.contains(t)) return true
+        val maxD = if (t.length <= 5) 1 else 2
+        return h.split(" ").any { w ->
+            kotlin.math.abs(w.length - t.length) <= maxD && lev(w, t) <= maxD
+        }
+    }
+
+    private fun scoreString(hay: String, q: String, terms: List<String>): Int {
+        val h = hay.lowercase()
+        if (h == q) return 0
+        if (terms.all { tokenMatch(h, it) }) return 1
+        if (terms.all { h.contains(it) }) return 2
+        if (terms.all { h.contains(it) || fuzzyMatch(h, it) }) return 3
+        return -1
+    }
 
     private fun search(q: String): List<SearchHit> {
         val cat = _state.value.catalog ?: return emptyList()
-        val ql = q.lowercase().trim()
+        val ql = norm(q)
         if (ql.isEmpty()) return emptyList()
-        val terms = ql.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val scored = mutableListOf<Pair<Int, SearchHit>>()
+        val terms = ql.split(" ").filter { it.isNotEmpty() }
+        val out = mutableListOf<SearchHit>()
         for (c in cat.categories) for (b in c.brands) for (m in b.models) {
-            val ml = m.lowercase().trim()
-            val score = when {
-                ml == ql -> 0
-                ml.startsWith(ql) -> 1
-                ml.contains(ql) -> 2
-                else -> {
-                    val hay = "${c.name} ${b.name} $m".lowercase()
-                    if (terms.all { hay.contains(it) }) 3 else -1
-                }
-            }
-            if (score >= 0) scored.add(score to SearchHit(c.name, b.name, m))
+            val hay = "${c.name} ${b.name} $m"
+            val sc = scoreString(hay, ql, terms)
+            if (sc >= 0) out.add(SearchHit(c.name, b.name, m, sc))
         }
-        return scored.sortedBy { it.first }.map { it.second }.take(200)
+        return out.sortedWith(compareBy({ it.score }, { it.model.length })).take(200)
     }
 }

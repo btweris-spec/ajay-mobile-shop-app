@@ -22,12 +22,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +41,8 @@ val Border = Color(0xFFE2E8F0)
 val Muted = Color(0xFF64748B)
 val Green = Color(0xFF16A34A)
 val Ink = Color(0xFF0F172A)
+val YellowHl = Color(0xFFFACC15)
+val RedHl = Color(0xFFDC2626)
 
 class MainActivity : ComponentActivity() {
     private val vm: CatalogViewModel by viewModels()
@@ -56,35 +58,75 @@ class MainActivity : ComponentActivity() {
 
 fun openUrl(context: android.content.Context, url: String) {
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
     }
+}
+
+fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+
+fun tokenMatch(hay: String, q: String): Boolean {
+    val esc = Regex.escape(q)
+    return Regex("(^|[^a-z0-9])$esc($|[^a-z0-9])", RegexOption.IGNORE_CASE).containsMatchIn(hay)
+}
+
+fun levenshtein(a: String, b: String): Int {
+    val m = a.length; val n = b.length
+    if (m == 0) return n; if (n == 0) return m
+    val dp = Array(m + 1) { IntArray(n + 1) }
+    for (i in 0..m) dp[i][0] = i
+    for (j in 0..n) dp[0][j] = j
+    for (i in 1..m) for (j in 1..n) {
+        dp[i][j] = minOf(
+            dp[i - 1][j] + 1,
+            dp[i][j - 1] + 1,
+            dp[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+        )
+    }
+    return dp[m][n]
+}
+
+fun fuzzyMatch(hay: String, q: String): Boolean {
+    val h = norm(hay); val t = norm(q)
+    if (t.length < 3) return false
+    if (h.contains(t)) return true
+    val maxD = if (t.length <= 5) 1 else 2
+    return h.split(" ").any { w -> kotlin.math.abs(w.length - t.length) <= maxD && levenshtein(w, t) <= maxD }
+}
+
+fun scoreString(hay: String, q: String, terms: List<String>): Int {
+    val h = hay.lowercase()
+    if (h == q) return 0
+    if (terms.all { tokenMatch(h, it) }) return 1
+    if (terms.all { h.contains(it) }) return 2
+    if (terms.all { h.contains(it) || fuzzyMatch(h, it) }) return 3
+    return -1
 }
 
 fun highlightMatch(text: String, query: String): AnnotatedString {
     val q = query.trim()
     if (q.isEmpty()) return AnnotatedString(text)
-    val start = text.lowercase().indexOf(q.lowercase())
-    if (start < 0) return AnnotatedString(text)
+    val terms = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return AnnotatedString(text)
+    val re = Regex(terms.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+    val matches = re.findAll(text).toList()
+    if (matches.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
-        append(text.substring(0, start))
-        withStyle(SpanStyle(background = Green, color = Color.White, fontWeight = FontWeight.Bold)) {
-            append(text.substring(start, start + q.length))
+        var last = 0
+        for (m in matches) {
+            val start = m.range.first
+            val end = m.range.last + 1
+            if (start > last) append(text.substring(last, start))
+            withStyle(SpanStyle(background = YellowHl, color = RedHl, fontWeight = FontWeight.ExtraBold)) {
+                append(text.substring(start, end))
+            }
+            last = end
         }
-        append(text.substring(start + q.length))
+        if (last < text.length) append(text.substring(last))
     }
-}
-
-fun score(model: String, query: String): Int {
-    val ml = model.lowercase().trim()
-    val ql = query.lowercase().trim()
-    if (ql.isEmpty()) return -1
-    if (ml == ql) return 0
-    val parts = ml.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
-    if (parts.contains(ql)) return 1
-    val tokenRe = Regex("(^|[^a-z0-9])" + Regex.escape(ql) + "($|[^a-z0-9])")
-    if (tokenRe.containsMatchIn(ml)) return 1
-    if (ml.contains(ql)) return 2
-    return -1
 }
 
 @Composable
@@ -211,6 +253,160 @@ fun HomeScreen(
 }
 
 @Composable
+fun BrandScreen(category: ModelCategory?, onBack: () -> Unit, onBrand: (ModelBrand) -> Unit) {
+    if (category == null) return
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, category.brands) {
+        if (query.isBlank()) category.brands
+        else {
+            val q = norm(query)
+            val terms = q.split(" ").filter { it.isNotEmpty() }
+            category.brands.filter { b -> scoreString("${category.name} ${b.name}", q, terms) >= 0 }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        TopBar(title = category.name, subtitle = "${filtered.size} brand groups", onBack = onBack)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            placeholder = { Text("Search brand — e.g. vivo, redmi, samsung") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
+        )
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(filtered) { brand ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
+                        .border(1.dp, Border, RoundedCornerShape(12.dp))
+                        .clickable { onBrand(brand) }.padding(15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(highlightMatch(brand.name, query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("${brand.models.size} entries", color = Muted, fontSize = 12.sp)
+                    }
+                    Text("→", color = Brand, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit) {
+    if (category == null || brand == null) return
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, brand.models) {
+        val q = norm(query)
+        if (q.isEmpty()) brand.models
+        else {
+            val terms = q.split(" ").filter { it.isNotEmpty() }
+            brand.models
+                .mapIndexed { i, m -> Triple(m, i, scoreString("${category.name} ${brand.name} $m", q, terms)) }
+                .filter { it.third >= 0 }
+                .sortedWith(compareBy({ it.third }, { it.second }))
+                .map { it.first }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        TopBar(title = brand.name, subtitle = "${category.name} · ${filtered.size} entries", onBack = onBack)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            placeholder = { Text("Search model — e.g. y20 folder, y20 glass") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
+        )
+        if (query.isNotBlank() && filtered.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
+            ) {
+                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(highlightMatch(filtered.first(), query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+            }
+        }
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No verified match for \"$query\"", color = RedHl, fontSize = 14.sp)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(filtered) { model ->
+                    val isExact = query.isNotBlank() && model.trim().lowercase() == query.trim().lowercase()
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (isExact) BrandLight else Surface)
+                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
+                            .padding(14.dp)
+                    ) {
+                        Column {
+                            if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text(highlightMatch(model, query), color = Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (isExact) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        TopBar(title = "Model Search", subtitle = "${state.hits.size} results across catalog", onBack = onBack)
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQuery,
+            modifier = Modifier.fillMaxWidth().padding(16.dp, 8.dp),
+            placeholder = { Text("Model, brand or category — e.g. y20 folder, sam tray") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp)
+        )
+        if (state.query.isNotBlank() && state.hits.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
+            ) {
+                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.height(4.dp))
+                val top = state.hits.first()
+                Text(highlightMatch(top.model, state.query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                Text("${top.category} · ${top.brand}", color = Muted, fontSize = 11.sp)
+            }
+        }
+        if (state.query.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Type a model or brand to search", color = Muted, fontSize = 13.sp) }
+        } else if (state.hits.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No verified match for \"${state.query}\"", color = RedHl, fontSize = 14.sp) }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(state.hits) { hit ->
+                    val isExact = hit.model.trim().lowercase() == state.query.trim().lowercase()
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (isExact) BrandLight else Surface)
+                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
+                            .padding(14.dp)
+                    ) {
+                        if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(highlightMatch(hit.model, state.query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("${hit.category} · ${hit.brand}", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
     var sellerName by remember { mutableStateOf("") }
     var shopName by remember { mutableStateOf("") }
@@ -308,138 +504,6 @@ fun CategoryCard(category: ModelCategory, onClick: () -> Unit) {
             Text("${category.brands.size} brands · ${category.brands.sumOf { it.models.size }} models", color = Muted, fontSize = 12.sp)
         }
         Text("→", color = Brand, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun BrandScreen(category: ModelCategory?, onBack: () -> Unit, onBrand: (ModelBrand) -> Unit) {
-    if (category == null) return
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = category.name, subtitle = "${category.brands.size} brand groups", onBack = onBack)
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(category.brands) { brand ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
-                        .border(1.dp, Border, RoundedCornerShape(12.dp))
-                        .clickable { onBrand(brand) }.padding(15.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(brand.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${brand.models.size} entries", color = Muted, fontSize = 12.sp)
-                    }
-                    Text("→", color = Brand, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit) {
-    if (category == null || brand == null) return
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(query, brand.models) {
-        val q = query.trim()
-        if (q.isEmpty()) brand.models
-        else brand.models.mapIndexed { i, m -> Triple(m, i, score(m, q)) }
-            .filter { it.third >= 0 }
-            .sortedWith(compareBy({ it.third }, { it.second }))
-            .map { it.first }
-    }
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = brand.name, subtitle = "${category.name} · ${filtered.size} entries", onBack = onBack)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text("Search model — e.g. Y20") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
-        )
-        if (query.isNotBlank() && filtered.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
-                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
-            ) {
-                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(highlightMatch(filtered.first(), query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-            }
-        }
-        if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No verified match for \"$query\"", color = Color(0xFFDC2626), fontSize = 14.sp)
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(filtered) { model ->
-                    val isExact = query.isNotBlank() && model.trim().lowercase() == query.trim().lowercase()
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (isExact) BrandLight else Surface)
-                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
-                            .padding(14.dp)
-                    ) {
-                        Column {
-                            if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            Text(highlightMatch(model, query), color = Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (isExact) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = "Model Search", subtitle = "${state.hits.size} results across catalog", onBack = onBack)
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQuery,
-            modifier = Modifier.fillMaxWidth().padding(16.dp, 8.dp),
-            placeholder = { Text("Model, brand or category — e.g. Y20, 24 folder") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp)
-        )
-        if (state.query.isNotBlank() && state.hits.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
-                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
-            ) {
-                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                Spacer(Modifier.height(4.dp))
-                val top = state.hits.first()
-                Text(highlightMatch(top.model, state.query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                Text("${top.category} · ${top.brand}", color = Muted, fontSize = 11.sp)
-            }
-        }
-        if (state.query.isBlank()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Type a model or brand to search", color = Muted, fontSize = 13.sp) }
-        } else if (state.hits.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No verified match for \"${state.query}\"", color = Color(0xFFDC2626), fontSize = 14.sp) }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.hits) { hit ->
-                    val isExact = hit.model.trim().lowercase() == state.query.trim().lowercase()
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (isExact) BrandLight else Surface)
-                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
-                            .padding(14.dp)
-                    ) {
-                        if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(highlightMatch(hit.model, state.query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${hit.category} · ${hit.brand}", color = Muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
     }
 }
 
