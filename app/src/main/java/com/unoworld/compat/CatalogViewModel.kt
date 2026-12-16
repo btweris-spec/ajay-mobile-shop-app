@@ -20,8 +20,15 @@ import java.util.concurrent.TimeUnit
 @Serializable data class Catalog(val categories: List<ModelCategory> = emptyList())
 @Serializable data class ModelCategory(val name: String, val brands: List<ModelBrand> = emptyList())
 @Serializable data class ModelBrand(val name: String, val models: List<String> = emptyList())
+@Serializable data class UpdateManifest(val versionName: String = "", val versionCode: Int = 0, val apkUrl: String = "")
 data class SearchHit(val category: String, val brand: String, val model: String)
-data class UiState(val catalog: Catalog? = null, val query: String = "", val hits: List<SearchHit> = emptyList(), val liveOnline: Boolean = false)
+data class UiState(
+    val catalog: Catalog? = null,
+    val query: String = "",
+    val hits: List<SearchHit> = emptyList(),
+    val liveOnline: Boolean = false,
+    val updateAvailable: UpdateManifest? = null
+)
 
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -30,7 +37,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
-    init { refresh() }
+    init { refresh(); checkUpdate() }
 
     fun refresh() {
         viewModelScope.launch {
@@ -48,6 +55,23 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             _state.value = _state.value.copy(catalog = live ?: local ?: _state.value.catalog, liveOnline = live != null)
+        }
+    }
+
+    fun checkUpdate() {
+        viewModelScope.launch {
+            val manifest = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = Request.Builder().url("https://rajmobile.shop/api/app/latest-manifest").build()
+                    client.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) return@use null
+                        json.decodeFromString<UpdateManifest>(r.body!!.string())
+                    }
+                }.getOrNull()
+            }
+            if (manifest != null && manifest.versionCode > BuildConfig.VERSION_CODE) {
+                _state.value = _state.value.copy(updateAvailable = manifest)
+            }
         }
     }
 
