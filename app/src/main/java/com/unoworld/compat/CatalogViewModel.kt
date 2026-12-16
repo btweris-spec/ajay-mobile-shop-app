@@ -20,22 +20,31 @@ import java.util.concurrent.TimeUnit
 @Serializable data class Catalog(val categories: List<ModelCategory> = emptyList())
 @Serializable data class ModelCategory(val name: String, val brands: List<ModelBrand> = emptyList())
 @Serializable data class ModelBrand(val name: String, val models: List<String> = emptyList())
-@Serializable data class UpdateManifest(val versionName: String = "", val versionCode: Int = 0, val apkUrl: String = "")
-data class SearchHit(val category: String, val brand: String, val model: String, val score: Int = 0, val categoryPriority: Int = 2)
+@Serializable data class UpdateManifest(
+    val versionName: String = "",
+    val versionCode: Int = 0,
+    val apkUrl: String = "",
+    val releaseNotes: String = "",
+    val minVersionCode: Int = 0,
+    val sha256: String = "",
+    val available: Boolean = false
+)
+data class SearchHit(val category: String, val brand: String, val model: String, val score: Int = 0, val priority: Int = 2)
 data class UiState(
     val catalog: Catalog? = null,
     val query: String = "",
     val hits: List<SearchHit> = emptyList(),
     val liveOnline: Boolean = false,
-    val updateAvailable: UpdateManifest? = null
+    val updateAvailable: UpdateManifest? = null,
+    val updateChecked: Boolean = false
 )
 
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val cache = File(app.filesDir, "catalog_cache.json")
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -75,8 +84,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrNull()
             }
-            if (manifest != null && manifest.versionCode > BuildConfig.VERSION_CODE) {
-                _state.value = _state.value.copy(updateAvailable = manifest)
+            if (manifest != null && manifest.available && manifest.versionCode > BuildConfig.VERSION_CODE) {
+                _state.value = _state.value.copy(updateAvailable = manifest, updateChecked = true)
+            } else {
+                _state.value = _state.value.copy(updateChecked = true)
             }
         }
     }
@@ -86,41 +97,27 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
-
     private fun tokenMatch(hay: String, q: String): Boolean {
         val esc = Regex.escape(q)
         return Regex("(^|[^a-z0-9])$esc($|[^a-z0-9])", RegexOption.IGNORE_CASE).containsMatchIn(hay)
     }
-
     private fun lev(a: String, b: String): Int {
-        val m = a.length
-        val n = b.length
-        if (m == 0) return n
-        if (n == 0) return m
+        val m = a.length; val n = b.length
+        if (m == 0) return n; if (n == 0) return m
         val dp = Array(m + 1) { IntArray(n + 1) }
         for (i in 0..m) dp[i][0] = i
         for (j in 0..n) dp[0][j] = j
-        for (i in 1..m) for (j in 1..n) {
-            dp[i][j] = minOf(
-                dp[i - 1][j] + 1,
-                dp[i][j - 1] + 1,
-                dp[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
-            )
-        }
+        for (i in 1..m) for (j in 1..n)
+            dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
         return dp[m][n]
     }
-
     private fun fuzzyMatch(hay: String, q: String): Boolean {
-        val h = norm(hay)
-        val t = norm(q)
+        val h = norm(hay); val t = norm(q)
         if (t.length < 3) return false
         if (h.contains(t)) return true
         val maxD = if (t.length <= 5) 1 else 2
-        return h.split(" ").any { w ->
-            kotlin.math.abs(w.length - t.length) <= maxD && lev(w, t) <= maxD
-        }
+        return h.split(" ").any { w -> kotlin.math.abs(w.length - t.length) <= maxD && lev(w, t) <= maxD }
     }
-
     private fun scoreString(hay: String, q: String, terms: List<String>): Int {
         val h = hay.lowercase()
         if (h == q) return 0
@@ -129,8 +126,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         if (terms.all { h.contains(it) || fuzzyMatch(h, it) }) return 3
         return -1
     }
-
-    private fun categoryPriority(catName: String, ql: String): Int {
+    private fun priority(catName: String, ql: String): Int {
         val c = catName.lowercase()
         return when {
             (ql.contains("folder") || ql.contains("combo") || ql.contains("display")) && c.contains("folder") -> 0
@@ -148,7 +144,6 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             else -> 2
         }
     }
-
     private fun search(q: String): List<SearchHit> {
         val cat = _state.value.catalog ?: return emptyList()
         val ql = norm(q)
@@ -158,8 +153,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         for (c in cat.categories) for (b in c.brands) for (m in b.models) {
             val hay = "${c.name} ${b.name} $m"
             val sc = scoreString(hay, ql, terms)
-            if (sc >= 0) out.add(SearchHit(c.name, b.name, m, sc, categoryPriority(c.name, ql)))
+            if (sc >= 0) out.add(SearchHit(c.name, b.name, m, sc, priority(c.name, ql)))
         }
-        return out.sortedWith(compareBy({ it.categoryPriority }, { it.score }, { it.model.length })).take(200)
+        return out.sortedWith(compareBy({ it.priority }, { it.score }, { it.model.length })).take(200)
     }
 }
