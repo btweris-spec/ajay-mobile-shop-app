@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 @Serializable data class ModelCategory(val name: String, val brands: List<ModelBrand> = emptyList())
 @Serializable data class ModelBrand(val name: String, val models: List<String> = emptyList())
 @Serializable data class UpdateManifest(val versionName: String = "", val versionCode: Int = 0, val apkUrl: String = "")
-data class SearchHit(val category: String, val brand: String, val model: String, val score: Int = 0)
+data class SearchHit(val category: String, val brand: String, val model: String, val score: Int = 0, val categoryPriority: Int = 2)
 data class UiState(
     val catalog: Catalog? = null,
     val query: String = "",
@@ -130,6 +130,25 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         return -1
     }
 
+    private fun categoryPriority(catName: String, ql: String): Int {
+        val c = catName.lowercase()
+        return when {
+            (ql.contains("folder") || ql.contains("combo") || ql.contains("display")) && c.contains("folder") -> 0
+            (ql.contains("tempered") || ql.contains("glass") || ql.contains("guard")) && c.contains("tempered") -> 0
+            (ql.contains("oca") || ql.contains("touch")) && (c.contains("oca") || c.contains("touch")) -> 0
+            ql.contains("battery") && c.contains("battery") -> 0
+            ql.contains("connector") && c.contains("connector") -> 0
+            ql.contains("frame") && c.contains("frame") -> 0
+            ql.contains("back") && c.contains("back") -> 0
+            ql.contains("flex") && c.contains("flex") -> 0
+            ql.contains("sub") && c.contains("sub") -> 0
+            ql.contains("sim") && c.contains("sim") -> 0
+            ql.contains("camera") && c.contains("camera") -> 0
+            c.contains("folder") -> 1
+            else -> 2
+        }
+    }
+
     private fun search(q: String): List<SearchHit> {
         val cat = _state.value.catalog ?: return emptyList()
         val ql = norm(q)
@@ -139,8 +158,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         for (c in cat.categories) for (b in c.brands) for (m in b.models) {
             val hay = "${c.name} ${b.name} $m"
             val sc = scoreString(hay, ql, terms)
-            if (sc >= 0) out.add(SearchHit(c.name, b.name, m, sc))
+            if (sc >= 0) out.add(SearchHit(c.name, b.name, m, sc, categoryPriority(c.name, ql)))
         }
-        return out.sortedWith(compareBy({ it.score }, { it.model.length })).take(200)
+        return out.sortedWith(compareBy({ it.categoryPriority }, { it.score }, { it.model.length })).take(200)
     }
 }

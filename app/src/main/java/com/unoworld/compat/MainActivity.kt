@@ -142,6 +142,7 @@ fun UnoworldApp(vm: CatalogViewModel) {
             state = state,
             onCategory = { cat -> activeCategory = cat; activeBrand = null; screen = "brands" },
             onWhatsApp = { openUrl(context, "https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2") },
+            onInstagram = { openUrl(context, "https://instagram.com/unoworld_ofc") },
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
             onSeller = { screen = "seller" },
@@ -161,6 +162,7 @@ fun HomeScreen(
     state: UiState,
     onCategory: (ModelCategory) -> Unit,
     onWhatsApp: () -> Unit,
+    onInstagram: () -> Unit,
     onRefresh: () -> Unit,
     onSearchOpen: () -> Unit,
     onSeller: () -> Unit,
@@ -218,6 +220,14 @@ fun HomeScreen(
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onSeller() }.padding(12.dp), contentAlignment = Alignment.Center) {
                         Text("Seller Update Hub", color = Brand, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFDD2A7B)).clickable { onInstagram() }.padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Follow @unoworld_ofc on Instagram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -539,5 +549,7 @@ fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }.padding(14.dp), contentAlignment = Alignment.Center) { Text("WhatsApp · 9651198682", color = Color.White, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onOpen("https://instagram.com/unoworld_ofc") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Instagram · @unoworld_ofc", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
