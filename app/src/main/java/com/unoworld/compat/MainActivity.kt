@@ -356,6 +356,17 @@ fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit
             shape = RoundedCornerShape(12.dp),
             trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
         )
+        if (query.isNotBlank() && filtered.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
+            ) {
+                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(highlightMatch(filtered.first(), query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+            }
+        }
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No verified match for \"$query\"", color = Color(0xFFDC2626), fontSize = 14.sp)
@@ -393,6 +404,19 @@ fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) 
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
+        if (state.query.isNotBlank() && state.hits.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
+            ) {
+                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.height(4.dp))
+                val top = state.hits.first()
+                Text(highlightMatch(top.model, state.query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                Text("${top.category} · ${top.brand}", color = Muted, fontSize = 11.sp)
+            }
+        }
         if (state.query.isBlank()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Type a model or brand to search", color = Muted, fontSize = 13.sp) }
         } else if (state.hits.isEmpty()) {
