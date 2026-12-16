@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -175,7 +178,11 @@ fun HomeScreen(
                             Text(if (state.liveOnline) "LIVE CATALOG" else "OFFLINE CACHE", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(painter = painterResource(id = R.drawable.prime_logo), contentDescription = "PRIME SUPPORT", modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+                            Spacer(Modifier.width(8.dp))
+                            Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
+                        }
                         Text("RAEBARELI · PRIME SUPPORT UNIVERSAL", color = Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                     TextButton(onClick = onRefresh) { Text("Sync", color = Color.White, fontWeight = FontWeight.Bold) }
@@ -188,6 +195,18 @@ fun HomeScreen(
                     Text("SEARCH", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.width(10.dp))
                     Text("Model / Brand — e.g. 24 Folder, Vivo Y20", color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(R.drawable.interface1, R.drawable.interface2, R.drawable.interface3).forEach { res ->
+                    Image(
+                        painter = painterResource(id = res),
+                        contentDescription = "AJAY MOBILE SHOP banner",
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
+                        contentScale = ContentScale.Crop
+                    )
                 }
             }
         }
