@@ -142,7 +142,6 @@ fun PrimeApp(vm: CatalogViewModel) {
             onUpdateScreen = { screen = "update" },
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
-            onSearchWith = { label -> vm.updateQuery(label); screen = "search" },
             onSeller = { screen = "seller" },
             onCall = { openUrl(context, it) },
             onUpdate = { url -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "") }
@@ -167,7 +166,6 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onSearchOpen: () -> Unit,
     onSeller: () -> Unit,
-    onSearchWith: (String) -> Unit,
     onCall: (String) -> Unit,
     onUpdate: (String) -> Unit
 ) {
@@ -238,18 +236,6 @@ fun HomeScreen(
                 }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("QUICK CATEGORIES", color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Folder", "Tempered Glass", "OCA Glass", "Battery", "Back Cover", "Display Connector", "Frame", "Power Flex", "Sub Board", "Sim Tray", "Camera Glass").forEach { label ->
-                        Box(
-                            Modifier.clip(RoundedCornerShape(999.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                .clickable { onSearchWith(label) }.padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) { Text(label, color = Brand, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-                    }
-                }
             }
         }
         item {
