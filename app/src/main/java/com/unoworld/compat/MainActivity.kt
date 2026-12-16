@@ -143,6 +143,7 @@ fun UnoworldApp(vm: CatalogViewModel) {
             onCategory = { cat -> activeCategory = cat; activeBrand = null; screen = "brands" },
             onWhatsApp = { openUrl(context, "https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2") },
             onInstagram = { openUrl(context, "https://instagram.com/unoworld_ofc") },
+            onUpdateScreen = { screen = "update" },
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
             onSeller = { screen = "seller" },
@@ -153,6 +154,7 @@ fun UnoworldApp(vm: CatalogViewModel) {
         "models" -> ModelScreen(category = activeCategory, brand = activeBrand, onBack = { screen = "brands" })
         "search" -> SearchScreen(state = state, onQuery = vm::updateQuery, onBack = { screen = "home" })
         "seller" -> SellerScreen(onBack = { screen = "home" }, onSend = { url -> openUrl(context, url) })
+        "update" -> UpdateScreen(state = state, onBack = { screen = "home" }, onCheck = { vm.checkUpdate() }, onInstall = { url -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "") })
         else -> FeedbackScreen(onBack = { screen = "home" }, onOpen = { url -> openUrl(context, url) })
     }
 }
@@ -163,6 +165,7 @@ fun HomeScreen(
     onCategory: (ModelCategory) -> Unit,
     onWhatsApp: () -> Unit,
     onInstagram: () -> Unit,
+    onUpdateScreen: () -> Unit,
     onRefresh: () -> Unit,
     onSearchOpen: () -> Unit,
     onSeller: () -> Unit,
@@ -228,6 +231,14 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text("Follow @unoworld_ofc on Instagram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Brand).clickable { onUpdateScreen() }.padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Check for App Update", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -551,5 +562,33 @@ fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onOpen("https://instagram.com/unoworld_ofc") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Instagram · @unoworld_ofc", color = Color.White, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+fun UpdateScreen(state: UiState, onBack: () -> Unit, onCheck: () -> Unit, onInstall: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
+        Spacer(Modifier.height(20.dp))
+        Text("App Update", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+        Spacer(Modifier.height(10.dp))
+        Text("Current version: ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+        if (state.updateAvailable == null) {
+            Text("You are on the latest version.", color = Green, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
+                Text("Check Again", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            val upd = state.updateAvailable!!
+            Text("New version available: ${upd.versionName}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable { onInstall(upd.apkUrl) }.padding(16.dp), contentAlignment = Alignment.Center) {
+                Text("Download & Install ${upd.versionName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Downloads inside the app and opens Android installer. No browser needed.", color = Muted, fontSize = 12.sp)
+        }
     }
 }
