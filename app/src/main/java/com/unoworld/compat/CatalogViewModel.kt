@@ -56,13 +56,23 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun search(q: String): List<SearchHit> {
         val cat = _state.value.catalog ?: return emptyList()
-        val terms = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
-        val out = mutableListOf<SearchHit>()
+        val ql = q.lowercase().trim()
+        if (ql.isEmpty()) return emptyList()
+        val terms = ql.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val scored = mutableListOf<Pair<Int, SearchHit>>()
         for (c in cat.categories) for (b in c.brands) for (m in b.models) {
-            val hay = "${c.name} ${b.name} $m".lowercase()
-            if (terms.all { hay.contains(it) }) out.add(SearchHit(c.name, b.name, m))
+            val ml = m.lowercase().trim()
+            val score = when {
+                ml == ql -> 0
+                ml.startsWith(ql) -> 1
+                ml.contains(ql) -> 2
+                else -> {
+                    val hay = "${c.name} ${b.name} $m".lowercase()
+                    if (terms.all { hay.contains(it) }) 3 else -1
+                }
+            }
+            if (score >= 0) scored.add(score to SearchHit(c.name, b.name, m))
         }
-        return out.take(200)
+        return scored.sortedBy { it.first }.map { it.second }.take(200)
     }
 }

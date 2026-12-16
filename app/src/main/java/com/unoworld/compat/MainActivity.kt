@@ -20,9 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +39,7 @@ val Surface = Color(0xFFF7F8FC)
 val Border = Color(0xFFE2E8F0)
 val Muted = Color(0xFF64748B)
 val Green = Color(0xFF16A34A)
+val Ink = Color(0xFF0F172A)
 
 class MainActivity : ComponentActivity() {
     private val vm: CatalogViewModel by viewModels()
@@ -55,6 +59,31 @@ fun openUrl(context: android.content.Context, url: String) {
     }
 }
 
+fun highlightMatch(text: String, query: String): AnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty()) return AnnotatedString(text)
+    val start = text.lowercase().indexOf(q.lowercase())
+    if (start < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, start))
+        withStyle(SpanStyle(background = Green, color = Color.White, fontWeight = FontWeight.Bold)) {
+            append(text.substring(start, start + q.length))
+        }
+        append(text.substring(start + q.length))
+    }
+}
+
+fun score(model: String, query: String): Int {
+    val ml = model.lowercase().trim()
+    val ql = query.lowercase().trim()
+    return when {
+        ml == ql -> 0
+        ml.startsWith(ql) -> 1
+        ml.contains(ql) -> 2
+        else -> -1
+    }
+}
+
 @Composable
 fun UnoworldApp(vm: CatalogViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -71,7 +100,8 @@ fun UnoworldApp(vm: CatalogViewModel) {
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
             onSeller = { screen = "seller" },
-            onCall = { openUrl(context, it) }
+            onCall = { openUrl(context, it) },
+            onUpdate = { url -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "") }
         )
         "brands" -> BrandScreen(category = activeCategory, onBack = { screen = "home" }, onBrand = { b -> activeBrand = b; screen = "models" })
         "models" -> ModelScreen(category = activeCategory, brand = activeBrand, onBack = { screen = "brands" })
@@ -89,7 +119,8 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onSearchOpen: () -> Unit,
     onSeller: () -> Unit,
-    onCall: (String) -> Unit
+    onCall: (String) -> Unit,
+    onUpdate: (String) -> Unit
 ) {
     val categories = state.catalog?.categories ?: emptyList()
     LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -100,7 +131,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (state.liveOnline) Color(0xFF86EFAC) else Color(0xFFFCD34D)))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (state.liveOnline) "LIVE CATALOG" else "OFFLINE CACHE", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text(if (state.liveOnline) "LIVE CATALOG" else "OFFLINE CACHE", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
@@ -120,6 +151,20 @@ fun HomeScreen(
             }
         }
         item {
+            state.updateAvailable?.let { upd ->
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Green).clickable { onUpdate(upd.apkUrl) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("UPDATE AVAILABLE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Version ${upd.versionName} — tap to install", color = Color.White, fontSize = 13.sp)
+                    }
+                    Text("TAP TO UPDATE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
             Column(Modifier.padding(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Green).clickable { onWhatsApp() }.padding(12.dp), contentAlignment = Alignment.Center) {
@@ -133,17 +178,15 @@ fun HomeScreen(
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-                Text("Categories", color = Color(0xFF0F172A), fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+                Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Categories", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                 Text("${categories.size} categories · ${categories.sumOf { it.brands.size }} brands live", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
         }
         if (state.catalog == null) {
             item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Brand)
-                }
+                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) }
             }
         } else {
             items(categories) { category -> CategoryCard(category) { onCategory(category) } }
@@ -152,7 +195,7 @@ fun HomeScreen(
             Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(14.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(14.dp)).padding(16.dp)) {
                 Text("CONTACT & SUPPORT", color = Brand, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("AJAY MOBILE SHOP", color = Color(0xFF0F172A), fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+                Text("AJAY MOBILE SHOP", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                 Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP - 229001", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -186,7 +229,7 @@ fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
                     var expanded by remember { mutableStateOf(false) }
                     Box {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(10.dp)).clickable { expanded = true }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(category, color = Color(0xFF0F172A), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Text(category, color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text("▼", color = Muted, fontSize = 12.sp)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -214,7 +257,7 @@ fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
                         onSend("https://wa.me/919651198682?text=" + URLEncoder.encode(msg, "UTF-8"))
                     }.padding(15.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("Send on WhatsApp →", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
+                ) { Text("Send on WhatsApp →", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
             }
         }
     }
@@ -237,8 +280,8 @@ fun SellerField(label: String, placeholder: String, value: String, onChange: (St
                 unfocusedBorderColor = Border,
                 focusedContainerColor = Color.White,
                 unfocusedContainerColor = Color.White,
-                focusedTextColor = Color(0xFF0F172A),
-                unfocusedTextColor = Color(0xFF0F172A)
+                focusedTextColor = Ink,
+                unfocusedTextColor = Ink
             )
         )
     }
@@ -254,11 +297,11 @@ fun CategoryCard(category: ModelCategory, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(BrandLight), contentAlignment = Alignment.Center) {
-            Text(category.name.take(2).uppercase(), color = Brand, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text(category.name.take(2).uppercase(), color = Brand, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(category.name, color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(category.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${category.brands.size} brands · ${category.brands.sumOf { it.models.size }} models", color = Muted, fontSize = 12.sp)
         }
         Text("→", color = Brand, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -279,7 +322,7 @@ fun BrandScreen(category: ModelCategory?, onBack: () -> Unit, onBrand: (ModelBra
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(brand.name, color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(brand.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text("${brand.models.size} entries", color = Muted, fontSize = 12.sp)
                     }
                     Text("→", color = Brand, fontWeight = FontWeight.Bold)
@@ -294,13 +337,12 @@ fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit
     if (category == null || brand == null) return
     var query by remember { mutableStateOf("") }
     val filtered = remember(query, brand.models) {
-        if (query.isBlank()) brand.models
-        else {
-            val q = query.trim().lowercase()
-            val exact = brand.models.filter { it.trim().lowercase() == q || it.trim().lowercase().startsWith("$q ") || it.trim().lowercase().startsWith("$q-") }
-            val partial = brand.models.filter { it.trim().lowercase().contains(q) && it !in exact }
-            exact + partial
-        }
+        val q = query.trim()
+        if (q.isEmpty()) brand.models
+        else brand.models.mapIndexed { i, m -> Triple(m, i, score(m, q)) }
+            .filter { it.third >= 0 }
+            .sortedWith(compareBy({ it.third }, { it.second }))
+            .map { it.first }
     }
     Column(Modifier.fillMaxSize().background(Color.White)) {
         TopBar(title = brand.name, subtitle = "${category.name} · ${filtered.size} entries", onBack = onBack)
@@ -311,9 +353,7 @@ fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit
             placeholder = { Text("Search model — e.g. Y20") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            trailingIcon = {
-                if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) }
-            }
+            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
         )
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -330,8 +370,8 @@ fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit
                             .padding(14.dp)
                     ) {
                         Column {
-                            if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                            Text(model, color = Color(0xFF0F172A), fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (isExact) FontWeight.Bold else FontWeight.Normal)
+                            if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text(highlightMatch(model, query), color = Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (isExact) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
                 }
@@ -348,7 +388,7 @@ fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) 
             value = state.query,
             onValueChange = onQuery,
             modifier = Modifier.fillMaxWidth().padding(16.dp, 8.dp),
-            placeholder = { Text("Model, brand or category — e.g. 24 folder") },
+            placeholder = { Text("Model, brand or category — e.g. Y20, 24 folder") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
@@ -359,8 +399,15 @@ fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) 
         } else {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(state.hits) { hit ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(10.dp)).padding(14.dp)) {
-                        Text(hit.model, color = Color(0xFF0F172A), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    val isExact = hit.model.trim().lowercase() == state.query.trim().lowercase()
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (isExact) BrandLight else Surface)
+                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
+                            .padding(14.dp)
+                    ) {
+                        if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(highlightMatch(hit.model, state.query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text("${hit.category} · ${hit.brand}", color = Muted, fontSize = 12.sp)
                     }
                 }
@@ -374,7 +421,7 @@ fun TopBar(title: String, subtitle: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(Brand).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("←", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onBack() }.padding(end = 14.dp))
         Column {
-            Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Serif)
             Text(subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
         }
     }
@@ -392,7 +439,7 @@ fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
         Spacer(Modifier.height(20.dp))
-        Text("Your Feedback Matters!", color = Color(0xFF0F172A), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Your Feedback Matters!", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(12.dp))
         Text("Share missing models or compatibility corrections directly with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center, color = Muted)
         Spacer(Modifier.height(20.dp))
