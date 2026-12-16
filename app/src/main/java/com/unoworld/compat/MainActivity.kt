@@ -539,15 +539,33 @@ fun SupportChip(number: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun UpdateScreen(state: UiState, onBack: () -> Unit, onCheck: () -> Unit, onInstall: (String) -> Unit) {
+fun UpdateScreen(
+    state: UiState,
+    onBack: () -> Unit,
+    onCheck: () -> Unit,
+    onInstall: (String, String, (Int) -> Unit, (String) -> Unit) -> Unit,
+    onWebsite: () -> Unit
+) {
+    var progress by remember { mutableStateOf(0) }
+    var statusText by remember { mutableStateOf("") }
+    var downloading by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
-        Spacer(Modifier.height(20.dp))
-        Text("App Update", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("AJAY MOBILE SHOP", color = Brand, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+        Text("App Update", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+        Spacer(Modifier.height(8.dp))
         Text("Current version: ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
-        if (state.updateAvailable == null) {
+
+        if (!state.updateChecked) {
+            Text("Checking for updates…", color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
+                Text("Check Now", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        } else if (state.updateAvailable == null) {
             Text("You are on the latest version.", color = Green, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
@@ -555,11 +573,40 @@ fun UpdateScreen(state: UiState, onBack: () -> Unit, onCheck: () -> Unit, onInst
             }
         } else {
             val upd = state.updateAvailable!!
-            Text("New version available: ${upd.versionName}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable { onInstall(upd.apkUrl) }.padding(16.dp), contentAlignment = Alignment.Center) {
-                Text("Download & Install ${upd.versionName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("New version available: ${upd.versionName}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            if (upd.releaseNotes.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(upd.releaseNotes, color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
+            Spacer(Modifier.height(16.dp))
+
+            if (downloading) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(statusText.ifEmpty { "Downloading… $progress%" }, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Green, trackColor = BrandLight)
+                    Spacer(Modifier.height(6.dp))
+                    Text("$progress%", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable {
+                    downloading = true
+                    progress = 0
+                    statusText = "Starting download…"
+                    onInstall(upd.apkUrl, upd.sha256, { pct -> progress = pct }, { st -> statusText = st })
+                }.padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text("Update Now — ${upd.versionName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onBack() }.padding(14.dp), contentAlignment = Alignment.Center) {
+                    Text("Later", color = Brand, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onWebsite() }.padding(14.dp), contentAlignment = Alignment.Center) {
+            Text("Visit Website", color = Brand, fontWeight = FontWeight.Bold)
         }
     }
 }
