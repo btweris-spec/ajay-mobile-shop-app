@@ -155,7 +155,6 @@ fun PrimeApp(vm: CatalogViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: UiState,
@@ -236,8 +235,6 @@ fun HomeScreen(
                 }
             }
         }
-            }
-        }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
@@ -247,7 +244,9 @@ fun HomeScreen(
             }
         }
         if (state.catalog == null) {
-            item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) } }
+            item {
+                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) }
+            }
         } else {
             items(categories) { category -> CategoryCard(category) { onCategory(category) } }
         }

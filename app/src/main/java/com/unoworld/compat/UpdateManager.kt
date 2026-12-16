@@ -18,11 +18,11 @@ import java.io.File
 import java.security.MessageDigest
 
 object UpdateManager {
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder().followRedirects(true).build()
 
     fun resolveDownloadUrl(url: String): String {
         return try {
-            val req = Request.Builder().url(url).head().followRedirects(true).build()
+            val req = Request.Builder().url(url).head().build()
             client.newCall(req).execute().use { r ->
                 r.request.url.toString()
             }
