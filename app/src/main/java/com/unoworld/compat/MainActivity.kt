@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Color.White, surface = Surface)) {
-                UnoworldApp(vm)
+                PrimeApp(vm)
             }
         }
     }
@@ -58,11 +58,7 @@ class MainActivity : ComponentActivity() {
 
 fun openUrl(context: android.content.Context, url: String) {
     runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        )
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
     }
 }
 
@@ -79,13 +75,8 @@ fun levenshtein(a: String, b: String): Int {
     val dp = Array(m + 1) { IntArray(n + 1) }
     for (i in 0..m) dp[i][0] = i
     for (j in 0..n) dp[0][j] = j
-    for (i in 1..m) for (j in 1..n) {
-        dp[i][j] = minOf(
-            dp[i - 1][j] + 1,
-            dp[i][j - 1] + 1,
-            dp[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
-        )
-    }
+    for (i in 1..m) for (j in 1..n)
+        dp[i][j] = minOf(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1] + if (a[i-1]==b[j-1]) 0 else 1)
     return dp[m][n]
 }
 
@@ -130,7 +121,7 @@ fun highlightMatch(text: String, query: String): AnnotatedString {
 }
 
 @Composable
-fun UnoworldApp(vm: CatalogViewModel) {
+fun PrimeApp(vm: CatalogViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var screen by remember { mutableStateOf("home") }
@@ -141,8 +132,8 @@ fun UnoworldApp(vm: CatalogViewModel) {
         "home" -> HomeScreen(
             state = state,
             onCategory = { cat -> activeCategory = cat; activeBrand = null; screen = "brands" },
-            onWhatsApp = { openUrl(context, "https://chat.whatsapp.com/JtZi1mf9amRApWXluBZsTz?s=cl&p=a&iam=2") },
-            onInstagram = { openUrl(context, "https://instagram.com/unoworld_ofc") },
+            onWhatsApp = { openUrl(context, "https://whatsapp.com/channel/0029Vb9JVypDzgT84vHgL13P") },
+            onInstagram = { openUrl(context, "https://instagram.com/prime_support_official") },
             onUpdateScreen = { screen = "update" },
             onRefresh = vm::refresh,
             onSearchOpen = { screen = "search" },
@@ -185,7 +176,7 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
-                        Text("RAEBARELI · UNOWORLD UNIVERSAL SUPPORT", color = Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("RAEBARELI · PRIME SUPPORT UNIVERSAL", color = Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                     TextButton(onClick = onRefresh) { Text("Sync", color = Color.White, fontWeight = FontWeight.Bold) }
                 }
@@ -225,20 +216,13 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFDD2A7B)).clickable { onInstagram() }.padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Follow @unoworld_ofc on Instagram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(Brand).clickable { onUpdateScreen() }.padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Check for App Update", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onInstagram() }.padding(12.dp), contentAlignment = Alignment.Center) {
+                        Text("Instagram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onUpdateScreen() }.padding(12.dp), contentAlignment = Alignment.Center) {
+                        Text("Check Update", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
                 }
             }
         }
@@ -251,9 +235,7 @@ fun HomeScreen(
             }
         }
         if (state.catalog == null) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) }
-            }
+            item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) } }
         } else {
             items(categories) { category -> CategoryCard(category) { onCategory(category) } }
         }
@@ -264,9 +246,10 @@ fun HomeScreen(
                 Text("AJAY MOBILE SHOP", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                 Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP - 229001", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SupportChip("9651198682") { onCall("tel:9651198682") }
                     SupportChip("7992173502") { onCall("tel:7992173502") }
+                    SupportChip("7889275113") { onCall("tel:7889275113") }
                 }
             }
         }
@@ -354,9 +337,7 @@ fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit
             }
         }
         if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No verified match for \"$query\"", color = RedHl, fontSize = 14.sp)
-            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No verified match for \"$query\"", color = RedHl, fontSize = 14.sp) }
         } else {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(filtered) { model ->
@@ -541,27 +522,8 @@ fun TopBar(title: String, subtitle: String, onBack: () -> Unit) {
 
 @Composable
 fun SupportChip(number: String, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Brand).clickable { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Text(number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-    }
-}
-
-@Composable
-fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
-        Spacer(Modifier.height(20.dp))
-        Text("Your Feedback Matters!", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-        Spacer(Modifier.height(12.dp))
-        Text("Share missing models or compatibility corrections directly with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center, color = Muted)
-        Spacer(Modifier.height(20.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable {
-            onOpen("https://wa.me/919651198682?text=" + URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
-        }.padding(14.dp), contentAlignment = Alignment.Center) { Text("WhatsApp · 9651198682", color = Color.White, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onOpen("https://instagram.com/unoworld_ofc") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Instagram · @unoworld_ofc", color = Color.White, fontWeight = FontWeight.Bold) }
+    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Brand).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Text(number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
     }
 }
 
@@ -587,8 +549,25 @@ fun UpdateScreen(state: UiState, onBack: () -> Unit, onCheck: () -> Unit, onInst
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable { onInstall(upd.apkUrl) }.padding(16.dp), contentAlignment = Alignment.Center) {
                 Text("Download & Install ${upd.versionName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Downloads inside the app and opens Android installer. No browser needed.", color = Muted, fontSize = 12.sp)
         }
+    }
+}
+
+@Composable
+fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
+        Spacer(Modifier.height(20.dp))
+        Text("Your Feedback Matters!", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+        Spacer(Modifier.height(12.dp))
+        Text("Share missing models or compatibility corrections directly with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center, color = Muted)
+        Spacer(Modifier.height(20.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable {
+            onOpen("https://wa.me/919651198682?text=" + URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
+        }.padding(14.dp), contentAlignment = Alignment.Center) { Text("WhatsApp · 9651198682", color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onOpen("https://instagram.com/prime_support_official") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Instagram · @prime_support_official", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
