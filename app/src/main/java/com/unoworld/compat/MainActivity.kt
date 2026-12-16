@@ -150,7 +150,7 @@ fun PrimeApp(vm: CatalogViewModel) {
         "models" -> ModelScreen(category = activeCategory, brand = activeBrand, onBack = { screen = "brands" })
         "search" -> SearchScreen(state = state, onQuery = vm::updateQuery, onBack = { screen = "home" })
         "seller" -> SellerScreen(onBack = { screen = "home" }, onSend = { url -> openUrl(context, url) })
-        "update" -> UpdateScreen(state = state, onBack = { screen = "home" }, onCheck = { vm.checkUpdate() }, onInstall = { url -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "") })
+        "update" -> UpdateScreen(state = state, onBack = { screen = "home" }, onCheck = { vm.checkUpdate() }, onInstall = { url, sha, onProgress, onStatus -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "", sha, onProgress, onStatus) })
         else -> FeedbackScreen(onBack = { screen = "home" }, onOpen = { url -> openUrl(context, url) })
     }
 }

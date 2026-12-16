@@ -13,8 +13,8 @@ android {
         applicationId = "com.unoworld.compat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 33
-        versionName = "3.0.0"
+        versionCode = 34
+        versionName = "3.1.0"
     }
 
     buildFeatures { compose = true; buildConfig = true }

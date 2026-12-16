@@ -1,11 +1,8 @@
 package com.unoworld.compat
 
 import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,14 +15,15 @@ import java.io.File
 import java.security.MessageDigest
 
 object UpdateManager {
-    private val client = OkHttpClient.Builder().followRedirects(true).build()
+    private val client = OkHttpClient.Builder()
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
 
-    fun resolveDownloadUrl(url: String): String {
+    private fun resolveUrl(url: String): String {
         return try {
             val req = Request.Builder().url(url).head().build()
-            client.newCall(req).execute().use { r ->
-                r.request.url.toString()
-            }
+            client.newCall(req).execute().use { r -> r.request.url.toString() }
         } catch (e: Exception) { url }
     }
 
@@ -44,9 +42,10 @@ object UpdateManager {
         }
 
         onStatus("Preparing download…")
+        onProgress(0)
 
         Thread {
-            val direct = resolveDownloadUrl(apkUrl)
+            val direct = resolveUrl(apkUrl)
             val fileName = "PRIME-$versionName.apk"
             val request = DownloadManager.Request(Uri.parse(direct))
                 .setTitle("PRIME SUPPORT Update")
@@ -59,12 +58,12 @@ object UpdateManager {
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = dm.enqueue(request)
-
-            var lastPct = -1
             val q = DownloadManager.Query().setFilterById(id)
+            var lastPct = -1
             var done = false
+
             while (!done) {
-                Thread.sleep(500)
+                Thread.sleep(400)
                 dm.query(q).use { c ->
                     if (c.moveToFirst()) {
                         val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
@@ -79,18 +78,18 @@ object UpdateManager {
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
                             done = true
                             onProgress(100)
-                            onStatus("Download complete — installing…")
+                            onStatus("Installing…")
                             val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
                             if (file.exists()) {
                                 if (expectedSha256.isNotBlank()) {
                                     val actual = sha256(file)
                                     if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                                        onStatus("Checksum mismatch — cancelled")
+                                        onStatus("Checksum mismatch")
                                         Toast.makeText(context, "APK checksum mismatch", Toast.LENGTH_LONG).show()
                                         return@Thread
                                     }
                                 }
-                                context.postToMain { installApk(context, file) }
+                                android.os.Handler(android.os.Looper.getMainLooper()).post { installApk(context, file) }
                             }
                         } else if (status == DownloadManager.STATUS_FAILED) {
                             done = true
@@ -101,10 +100,6 @@ object UpdateManager {
                 }
             }
         }.start()
-    }
-
-    private fun Context.postToMain(block: () -> Unit) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post(block)
     }
 
     private fun sha256(file: File): String = try {
