@@ -84,7 +84,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrNull()
             }
-            if (manifest != null && manifest.available && manifest.versionCode > BuildConfig.VERSION_CODE) {
+            if (manifest != null && manifest.versionCode > BuildConfig.VERSION_CODE) {
                 _state.value = _state.value.copy(updateAvailable = manifest, updateChecked = true)
             } else {
                 _state.value = _state.value.copy(updateChecked = true)

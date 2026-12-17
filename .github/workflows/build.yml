@@ -40,7 +40,7 @@ jobs:
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk release/UNOWORLD-$VERSION.apk
           cat > release/latest.json << JSON
-          {"versionName":"$VERSION","versionCode":$CODE,"apkUrl":"https://rajmobile.shop/api/app/latest"}
+          {"versionName":"$VERSION","versionCode":$CODE,"apkUrl":"https://rajmobile.shop/api/app/latest","available":true}
           JSON
           ls -la release
 
