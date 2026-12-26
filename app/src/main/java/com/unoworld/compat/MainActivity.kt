@@ -3,6 +3,16 @@ package com.unoworld.compat
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -44,10 +54,10 @@ val Gold = Color(0xFFB45309)
 val Surface = Color(0xFFF7F8FC)
 val Border = Color(0xFFE2E8F0)
 val Muted = Color(0xFF64748B)
-val Green = Color(0xFF16A34A)
+val Green = Color(0xFF087453)
 val Ink = Color(0xFF0F172A)
-val YellowHl = Color(0xFFFACC15)
-val RedHl = Color(0xFFDC2626)
+val YellowHl = Color(0xFFFFE5A0)
+val RedHl = Color(0xFF713500)
 
 class MainActivity : ComponentActivity() {
     private val vm: CatalogViewModel by viewModels()
@@ -65,41 +75,6 @@ fun openUrl(context: android.content.Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
     }
-}
-
-fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
-
-fun tokenMatch(hay: String, q: String): Boolean {
-    val esc = Regex.escape(q)
-    return Regex("(^|[^a-z0-9])$esc($|[^a-z0-9])", RegexOption.IGNORE_CASE).containsMatchIn(hay)
-}
-
-fun levenshtein(a: String, b: String): Int {
-    val m = a.length; val n = b.length
-    if (m == 0) return n; if (n == 0) return m
-    val dp = Array(m + 1) { IntArray(n + 1) }
-    for (i in 0..m) dp[i][0] = i
-    for (j in 0..n) dp[0][j] = j
-    for (i in 1..m) for (j in 1..n)
-        dp[i][j] = minOf(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1] + if (a[i-1]==b[j-1]) 0 else 1)
-    return dp[m][n]
-}
-
-fun fuzzyMatch(hay: String, q: String): Boolean {
-    val h = norm(hay); val t = norm(q)
-    if (t.length < 3) return false
-    if (h.contains(t)) return true
-    val maxD = if (t.length <= 5) 1 else 2
-    return h.split(" ").any { w -> kotlin.math.abs(w.length - t.length) <= maxD && levenshtein(w, t) <= maxD }
-}
-
-fun scoreString(hay: String, q: String, terms: List<String>): Int {
-    val h = hay.lowercase()
-    if (h == q) return 0
-    if (terms.all { tokenMatch(h, it) }) return 1
-    if (terms.all { h.contains(it) }) return 2
-    if (terms.all { h.contains(it) || fuzzyMatch(h, it) }) return 3
-    return -1
 }
 
 fun highlightMatch(text: String, query: String): AnnotatedString {
@@ -125,312 +100,257 @@ fun highlightMatch(text: String, query: String): AnnotatedString {
     }
 }
 
+private val partIcons = listOf(
+    R.drawable.ic_screen, R.drawable.ic_shield, R.drawable.ic_layers, R.drawable.ic_chip,
+    R.drawable.ic_battery, R.drawable.ic_frame, R.drawable.ic_cover, R.drawable.ic_power,
+    R.drawable.ic_port, R.drawable.ic_sim, R.drawable.ic_camera, R.drawable.ic_speaker,
+    R.drawable.ic_panel, R.drawable.ic_flex, R.drawable.ic_finger
+)
+private val accents = listOf(Brand, Color(0xff007965), Color(0xff7541b7),Color(0xffb84c16), Color(0xff007154),Color(0xff125e9c))
+private fun categoryLabel(name:String) = title(cleanSpace(name.replace("/"," / "))).removeSuffix(" List")
+private fun entries(n:Int) = if (n==0) SOON else if (n==1) "1 entry" else "$n entries"
+@Composable private fun Glyph(id:Int, tint:Color, size:Int=22,label:String?=null) {
+    Icon(painterResource(id), contentDescription=label, tint=tint, modifier=Modifier.size(size.dp))
+}
+@Composable private fun PartIcon(index:Int) {
+    val color = accents[index % accents.size]
+    Box(Modifier.size(38.dp).background(color.copy(alpha=.095f),RoundedCornerShape(11.dp)), contentAlignment=Alignment.Center) {
+        Glyph(partIcons.getOrElse(index){ R.drawable.ic_layers },color)
+    }
+}
 @Composable
 fun PrimeApp(vm: CatalogViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var screen by remember { mutableStateOf("home") }
-    var activeCategory by remember { mutableStateOf<ModelCategory?>(null) }
-    var activeBrand by remember { mutableStateOf<ModelBrand?>(null) }
-
-    when (screen) {
-        "home" -> HomeScreen(
-            state = state,
-            onCategory = { cat -> activeCategory = cat; activeBrand = null; screen = "brands" },
-            onWhatsApp = { openUrl(context, "https://whatsapp.com/channel/0029Vb9JVypDzgT84vHgL13P") },
-            onInstagram = { openUrl(context, "https://instagram.com/prime_support_official") },
-            onUpdateScreen = { screen = "update" },
-            onRefresh = vm::refresh,
-            onSearchOpen = { screen = "search" },
-            onSeller = { screen = "seller" },
-            onCall = { openUrl(context, it) },
-            onUpdate = { url -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "") }
-        )
-        "brands" -> BrandScreen(category = activeCategory, onBack = { screen = "home" }, onBrand = { b -> activeBrand = b; screen = "models" })
-        "models" -> ModelScreen(category = activeCategory, brand = activeBrand, onBack = { screen = "brands" })
-        "search" -> SearchScreen(state = state, onQuery = vm::updateQuery, onBack = { screen = "home" })
-        "seller" -> SellerScreen(onBack = { screen = "home" }, onSend = { url -> openUrl(context, url) })
-        "update" -> UpdateScreen(state = state, onBack = { screen = "home" }, onCheck = { vm.checkUpdate() }, onInstall = { url, sha, onProgress, onStatus -> UpdateManager.startInAppUpdate(context, url, state.updateAvailable?.versionName ?: "", sha, onProgress, onStatus) }, onWebsite = { openUrl(context, "https://rajmobile.shop") })
-        else -> FeedbackScreen(onBack = { screen = "home" }, onOpen = { url -> openUrl(context, url) })
+    var screen by rememberSaveable { mutableStateOf("home") }
+    var categoryName by rememberSaveable { mutableStateOf("") }
+    var brandName by rememberSaveable { mutableStateOf("") }
+    val cats = state.catalog?.categories.orEmpty()
+    val cat = cats.firstOrNull { it.name == categoryName }
+    val brand = cat?.brands?.firstOrNull { it.name == brandName }
+    val homeState = rememberLazyListState()
+    val brandState = rememberLazyListState()
+    var brandQuery by rememberSaveable { mutableStateOf("") }
+    val back: () -> Unit = {
+        if (screen == "search") vm.updateQuery("")
+        screen = if (screen=="models" && cat!=null) "brands" else "home"
+    }
+    BackHandler(enabled=screen!="home",onBack=back)
+    Column(Modifier.fillMaxSize().background(Surface).safeDrawingPadding().imePadding()) {
+        when (screen) {
+            "home" -> {
+                val columns = if (LocalConfiguration.current.screenWidthDp >= 650) 3 else 2
+                LazyColumn(Modifier.fillMaxSize(),state=homeState,contentPadding=PaddingValues(bottom=24.dp)) {
+                    item {
+                        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff0b214f),Color(0xff1d49bc)))).padding(18.dp)) {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Image(painterResource(R.mipmap.ic_launcher),null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+                                Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
+                                    Text("Prime Support",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.ExtraBold)
+                                    Text("AJAY MOBILE SHOP · RAEBARELI",color=Color(0xffcadbff),fontSize=10.sp,letterSpacing=.7.sp,fontWeight=FontWeight.Bold)
+                                }
+                                IconButton(onClick=vm::refresh,enabled=!state.syncing) {
+                                    if(state.syncing) CircularProgressIndicator(Modifier.size(20.dp),color=Color.White,strokeWidth=2.dp)
+                                    else Glyph(R.drawable.ic_refresh,Color.White,22,"Sync catalog")
+                                }
+                            }
+                            Spacer(Modifier.height(24.dp))
+                            Text("Find compatible parts",fontSize=25.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).clickable { screen="search" }.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Glyph(R.drawable.ic_search,Brand,21)
+                                Text("Search Y20, A15, BLP923…",Modifier.weight(1f).padding(start=10.dp),color=Muted,fontSize=14.sp)
+                                Glyph(R.drawable.ic_arrow,Brand,16)
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).background(if(state.liveOnline) Color(0xff67ebbb) else Color(0xffffd479),CircleShape))
+                                Text(if (state.syncing) "Syncing" else if(state.liveOnline) "Live" else "Offline catalog",Modifier.padding(start=6.dp),color=Color.White,fontSize=12.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text(cats.sumOf { it.brands.sumOf { b -> b.count } }.toString()+" entries",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    state.updateAvailable?.let { update -> item {
+                        Button(onClick={screen="update"},modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
+                            Text("Update to "+update.versionName)
+                        }
+                    }}
+                    item {
+                        Row(Modifier.padding(start=16.dp,end=8.dp,top=14.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text("Categories",fontSize=20.sp,fontWeight=FontWeight.Bold,color=Ink)
+                            Text("  "+cats.size,color=Muted,fontSize=15.sp)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick={ screen="seller" }) { Text("Seller Update Hub",fontSize=13.sp) }
+                        }
+                    }
+                    items(cats.chunked(columns)) { line ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal=15.dp).padding(bottom=10.dp).height(IntrinsicSize.Max),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            line.forEach { c ->
+                                val index = cats.indexOf(c)
+                                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                                    .border(1.dp,Border,RoundedCornerShape(16.dp)).clickable {
+                                        categoryName=c.name; brandName=""; brandQuery=""; brandState.requestScrollToItem(0); screen="brands"
+                                    }.padding(13.dp)) {
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                                        PartIcon(index); Glyph(R.drawable.ic_arrow,Muted,16)
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(categoryLabel(c.name),fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=Ink)
+                                    Spacer(Modifier.height(4.dp))
+                                    val count = c.brands.sumOf { it.count }
+                                    Text(entries(count),fontSize=12.sp,fontWeight=FontWeight.Medium,color=if (count==0) Gold else Muted)
+                                }
+                            }
+                            repeat(columns-line.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    item {
+                        Column(Modifier.padding(16.dp).fillMaxWidth().background(Color.White,RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            Text("Ajay Mobile Shop",fontWeight=FontWeight.Bold,fontSize=18.sp,color=Ink)
+                            Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP 229001",fontSize=13.sp,color=Muted)
+                            Spacer(Modifier.height(8.dp))
+                            listOf("9651198682","7992173502","7889275113").forEach { phone ->
+                                TextButton(onClick={ openUrl(context,"tel:"+phone) }) { Text("Call "+phone) }
+                            }
+                            OutlinedButton(onClick={ openUrl(context,"https://whatsapp.com/channel/0029Vb9JVypDzgT84vHgL13P") },modifier=Modifier.fillMaxWidth()) { Text("WhatsApp Channel") }
+                            OutlinedButton(onClick={ openUrl(context,"https://instagram.com/prime_support_official") },modifier=Modifier.fillMaxWidth()) { Text("Instagram") }
+                            TextButton(onClick={screen="update"},modifier=Modifier.fillMaxWidth()){ Text("Check for updates · "+BuildConfig.VERSION_NAME) }
+                        }
+                    }
+                }
+            }
+            "brands" -> {
+                val filtered = remember(cat,brandQuery) {
+                    val terms = words(brandQuery)
+                    cat?.brands.orEmpty().filter { b -> terms.isEmpty() || score(norm(b.name),terms)>=0 }
+                }
+                TopBar(categoryLabel(categoryName),filtered.size.toString()+" brand groups",back)
+                SearchBox(brandQuery, {brandQuery=it}, "Find a brand")
+                if (filtered.isEmpty()) Message(if(brandQuery.isBlank()) SOON else "No matching brand")
+                LazyColumn(state=brandState,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    items(filtered) { b ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).border(1.dp,Border,RoundedCornerShape(14.dp))
+                            .clickable { brandName=b.name; screen="models" }.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(highlightMatch(b.name,brandQuery),color=Ink,fontSize=15.sp,fontWeight=FontWeight.Bold)
+                                Text(entries(b.count),fontSize=13.sp,color=if (b.count>0) Muted else Gold)
+                            }
+                            Glyph(R.drawable.ic_arrow,Muted,18)
+                        }
+                    }
+                }
+            }
+            "models" -> {
+                var query by rememberSaveable { mutableStateOf("") }
+                val hits = remember(query,brand,cat) {
+                    val terms = words(query)
+                    brand?.models.orEmpty().filter { it!=SOON }.mapNotNull { row ->
+                        val text = norm(categoryName+" "+brandName+" "+rowText(row))
+                        if (terms.isEmpty() || score(text,terms)>=0) SearchHit(categoryName,brandName,row,text) else null
+                    }
+                }
+                TopBar(brandName,categoryLabel(categoryName)+" · "+(if(query.isNotBlank()&&hits.isEmpty()) "0 matches" else entries(hits.size)),back)
+                if ((brand?.count ?: 0)==0) Message(SOON)
+                else {
+                    SearchBox(query,{query=it},"Filter by model")
+                    Results(hits,query,query.isBlank() && brand?.models?.lastOrNull()==SOON)
+                }
+            }
+            "search" -> {
+                TopBar("Search parts",state.hits.size.toString()+" matching entries",back)
+                SearchBox(state.query,vm::updateQuery,"Try Y20 folder or Samsung battery",true)
+                if(state.query.isBlank()) {
+                    Text("Try a search",Modifier.padding(20.dp),fontWeight=FontWeight.SemiBold,color=Muted)
+                    listOf("Y20 folder","Samsung battery","Redmi glass","iPhone SIM tray").forEach { ex ->
+                        TextButton(onClick={vm.updateQuery(ex)},modifier=Modifier.padding(horizontal=14.dp)){Text(ex)}
+                    }
+                } else Results(state.hits,state.query,false)
+            }
+            "seller" -> SellerScreen(back,{ url -> openUrl(context,url) },cats.map { categoryLabel(it.name) })
+            "update" -> UpdateScreen(state,back,vm::checkUpdate,{ url,sha,progress,status ->
+                UpdateManager.startInAppUpdate(context,url,state.updateAvailable?.versionName ?: "",sha,progress,status)
+            },{ openUrl(context,"https://rajmobile.shop") })
+        }
     }
 }
 
-@Composable
-fun HomeScreen(
-    state: UiState,
-    onCategory: (ModelCategory) -> Unit,
-    onWhatsApp: () -> Unit,
-    onInstagram: () -> Unit,
-    onUpdateScreen: () -> Unit,
-    onRefresh: () -> Unit,
-    onSearchOpen: () -> Unit,
-    onSeller: () -> Unit,
-    onCall: (String) -> Unit,
-    onUpdate: (String) -> Unit
-) {
-    val categories = state.catalog?.categories ?: emptyList()
-    LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = PaddingValues(bottom = 32.dp)) {
-        item {
-            Column(Modifier.fillMaxWidth().background(Brand).padding(18.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (state.liveOnline) Color(0xFF86EFAC) else Color(0xFFFCD34D)))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (state.liveOnline) "LIVE CATALOG" else "OFFLINE CACHE", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(painter = painterResource(id = R.drawable.prime_logo), contentDescription = "PRIME SUPPORT", modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
-                            Spacer(Modifier.width(8.dp))
-                            Text("AJAY MOBILE SHOP", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, letterSpacing = 0.5.sp)
-                        }
-                        Text("RAEBARELI · PRIME SUPPORT UNIVERSAL", color = Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                    TextButton(onClick = onRefresh) { Text("Sync", color = Color.White, fontWeight = FontWeight.Bold) }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).clickable { onSearchOpen() }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("SEARCH", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Model / Brand — e.g. 24 Folder, Vivo Y20", color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+@Composable private fun TopBar(label:String,sub:String,back:()->Unit) {
+    Row(Modifier.fillMaxWidth().background(Color.White).padding(start=4.dp,end=14.dp,top=10.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
+        IconButton(onClick=back) { Glyph(R.drawable.ic_back,Brand,23,"Back") }
+        Column(Modifier.weight(1f)) {
+            Text(label,color=Ink,fontWeight=FontWeight.Bold,fontSize=18.sp)
+            Text(sub,color=Muted,fontSize=12.sp)
         }
-        item {
-            state.updateAvailable?.let { upd ->
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Green).clickable { onUpdate(upd.apkUrl) }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("UPDATE AVAILABLE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("Version ${upd.versionName} — tap to install", color = Color.White, fontSize = 13.sp)
-                    }
-                    Text("TAP TO UPDATE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+    }
+}
+@Composable private fun SearchBox(q:String,change:(String)->Unit,hint:String,focus:Boolean=false) {
+    val requester=remember{FocusRequester()}
+    OutlinedTextField(value=q,onValueChange=change,singleLine=true,
+        leadingIcon={Glyph(R.drawable.ic_search,Brand,20)},
+        placeholder={Text(hint,maxLines=1,fontSize=14.sp,overflow=TextOverflow.Ellipsis)},
+        trailingIcon={if (q.isNotEmpty()) TextButton(onClick={change("")}){Text("Clear")}},
+        modifier=Modifier.padding(start=16.dp,end=16.dp,top=12.dp).fillMaxWidth().focusRequester(requester),
+        shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=Border,unfocusedContainerColor=Color.White,focusedContainerColor=Color.White))
+    LaunchedEffect(focus) { if(focus) requester.requestFocus() }
+}
+@Composable private fun Message(label:String) {
+    Column(Modifier.fillMaxWidth().padding(28.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Glyph(if(label==SOON) R.drawable.ic_layers else R.drawable.ic_search,Brand,30)
+        Spacer(Modifier.height(12.dp))
+        Text(label,color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+        Text(if(label==SOON) "Model details will appear here once added." else "Try another model or brand.",color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
+    }
+}
+@Composable private fun Results(hits:List<SearchHit>,query:String,pending:Boolean) {
+    if (hits.isEmpty()) { Message("No matching model"); return }
+    val clip = LocalClipboardManager.current
+    val ctx=LocalContext.current
+    val scroll=rememberLazyListState()
+    LaunchedEffect(query){scroll.scrollToItem(0)}
+    LazyColumn(state=scroll,contentPadding=PaddingValues(15.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        itemsIndexed(hits) { i, hit ->
+            val text=remember(hit.model){rowText(hit.model)}
+            val credit=remember(hit.model){rowCredit(hit.model)}
+            val label=categoryLabel(hit.category)+" · "+hit.brand
+            val shared=label+"\n"+text+(credit?.let { "\n"+it } ?: "")+"\nhttps://rajmobile.shop"
+            var expanded by remember(hit.model,query){mutableStateOf(false)}
+            val long = text.length>240
+            val match=remember(text,query){
+                val terms=words(query)
+                text.split('=').firstOrNull { v -> terms.any { token -> v.contains(token,true) } }?.trim()
             }
-        }
-        item {
-            Column(Modifier.padding(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Green).clickable { onWhatsApp() }.padding(12.dp), contentAlignment = Alignment.Center) {
-                        Text("WhatsApp Channel", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onSeller() }.padding(12.dp), contentAlignment = Alignment.Center) {
-                        Text("Seller Update Hub", color = Brand, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color.White).border(1.dp,Border,RoundedCornerShape(15.dp)).padding(horizontal=14.dp,vertical=10.dp)){
+                if(i==0 && query.isNotBlank()) Text("TOP MATCH",fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp,color=Color(0xff087056))
+                Text(label,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=Brand)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onInstagram() }.padding(12.dp), contentAlignment = Alignment.Center) {
-                        Text("Instagram", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onUpdateScreen() }.padding(12.dp), contentAlignment = Alignment.Center) {
-                        Text("Check Update", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                if(long && !expanded && match!=null && text.indexOf(match)>90)
+                    Text(highlightMatch(match,query),color=Ink,fontWeight=FontWeight.Bold,fontSize=15.sp)
+                Text(highlightMatch(text,query),fontSize=15.sp,lineHeight=23.sp,color=Ink,
+                    maxLines=if(long && !expanded) 5 else Int.MAX_VALUE,overflow=TextOverflow.Ellipsis)
+                if(credit!=null) Text(credit,Modifier.padding(top=6.dp),fontSize=11.sp,color=Muted)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    if(long) TextButton(onClick={expanded=!expanded}){ Text(if(expanded)"Show less" else "Show all") }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick={clip.setText(AnnotatedString(shared)); android.widget.Toast.makeText(ctx,"Copied",android.widget.Toast.LENGTH_SHORT).show()}) {Glyph(R.drawable.ic_copy,Brand,19,"Copy compatibility")}
+                    IconButton(onClick={ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {type="text/plain";putExtra(Intent.EXTRA_TEXT,shared)}, "Share compatibility"))}) {Glyph(R.drawable.ic_share,Brand,19,"Share compatibility")}
                 }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("UNIVERSAL LIST 2027", color = Gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-                Text("Categories", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-                Text("${categories.size} categories · ${categories.sumOf { it.brands.size }} brands live", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-        if (state.catalog == null) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Brand) }
-            }
-        } else {
-            items(categories) { category -> CategoryCard(category) { onCategory(category) } }
-        }
-        item {
-            Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(14.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(14.dp)).padding(16.dp)) {
-                Text("CONTACT & SUPPORT", color = Brand, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-                Spacer(Modifier.height(6.dp))
-                Text("AJAY MOBILE SHOP", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-                Text("Banduk Wali Gali, Ghanta Ghar, Raebareli, UP - 229001", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SupportChip("9651198682") { onCall("tel:9651198682") }
-                    SupportChip("7992173502") { onCall("tel:7992173502") }
-                    SupportChip("7889275113") { onCall("tel:7889275113") }
-                }
-            }
-        }
+        if(pending) item{Message(SOON)}
     }
 }
 
 @Composable
-fun BrandScreen(category: ModelCategory?, onBack: () -> Unit, onBrand: (ModelBrand) -> Unit) {
-    if (category == null) return
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(query, category.brands) {
-        if (query.isBlank()) category.brands
-        else {
-            val q = norm(query)
-            val terms = q.split(" ").filter { it.isNotEmpty() }
-            category.brands.filter { b -> scoreString("${category.name} ${b.name}", q, terms) >= 0 }
-        }
-    }
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = category.name, subtitle = "${filtered.size} brand groups", onBack = onBack)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text("Search brand — e.g. vivo, redmi, samsung") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
-        )
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filtered) { brand ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
-                        .border(1.dp, Border, RoundedCornerShape(12.dp))
-                        .clickable { onBrand(brand) }.padding(15.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(highlightMatch(brand.name, query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${brand.models.size} entries", color = Muted, fontSize = 12.sp)
-                    }
-                    Text("→", color = Brand, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ModelScreen(category: ModelCategory?, brand: ModelBrand?, onBack: () -> Unit) {
-    if (category == null || brand == null) return
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(query, brand.models) {
-        val q = norm(query)
-        if (q.isEmpty()) brand.models
-        else {
-            val terms = q.split(" ").filter { it.isNotEmpty() }
-            brand.models
-                .mapIndexed { i, m -> Triple(m, i, scoreString("${category.name} ${brand.name} $m", q, terms)) }
-                .filter { it.third >= 0 }
-                .sortedWith(compareBy({ it.third }, { it.second }))
-                .map { it.first }
-        }
-    }
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = brand.name, subtitle = "${category.name} · ${filtered.size} entries", onBack = onBack)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text("Search model — e.g. y20 folder, y20 glass") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            trailingIcon = { if (query.isNotBlank()) TextButton(onClick = { query = "" }) { Text("Clear", color = Brand) } }
-        )
-        if (query.isNotBlank() && filtered.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
-                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
-            ) {
-                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(highlightMatch(filtered.first(), query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-            }
-        }
-        if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No verified match for \"$query\"", color = RedHl, fontSize = 14.sp) }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(filtered) { model ->
-                    val isExact = query.isNotBlank() && model.trim().lowercase() == query.trim().lowercase()
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (isExact) BrandLight else Surface)
-                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
-                            .padding(14.dp)
-                    ) {
-                        Column {
-                            if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            Text(highlightMatch(model, query), color = Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (isExact) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SearchScreen(state: UiState, onQuery: (String) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = "Model Search", subtitle = "${state.hits.size} results across catalog", onBack = onBack)
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQuery,
-            modifier = Modifier.fillMaxWidth().padding(16.dp, 8.dp),
-            placeholder = { Text("Model, brand or category — e.g. y20 folder, sam tray") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp)
-        )
-        if (state.query.isNotBlank() && state.hits.isNotEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color.White)
-                    .border(1.dp, Border, RoundedCornerShape(12.dp)).padding(12.dp)
-            ) {
-                Text("TOP MATCH", color = Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                Spacer(Modifier.height(4.dp))
-                val top = state.hits.first()
-                Text(highlightMatch(top.model, state.query), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                Text("${top.category} · ${top.brand}", color = Muted, fontSize = 11.sp)
-            }
-        }
-        if (state.query.isBlank()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Type a model or brand to search", color = Muted, fontSize = 13.sp) }
-        } else if (state.hits.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No verified match for \"${state.query}\"", color = RedHl, fontSize = 14.sp) }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.hits) { hit ->
-                    val isExact = hit.model.trim().lowercase() == state.query.trim().lowercase()
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (isExact) BrandLight else Surface)
-                            .border(1.dp, if (isExact) Brand else Border, RoundedCornerShape(10.dp))
-                            .padding(14.dp)
-                    ) {
-                        if (isExact) Text("EXACT MATCH", color = Brand, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(highlightMatch(hit.model, state.query), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${hit.category} · ${hit.brand}", color = Muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
+fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit, categories: List<String>) {
     var sellerName by remember { mutableStateOf("") }
     var shopName by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("FOLDER / DISPLAY / COMBO") }
+    var category by remember { mutableStateOf(categories.firstOrNull() ?: "Folder / Display / Combo") }
     var model by remember { mutableStateOf("") }
     var compatible by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    val categories = listOf("FOLDER / DISPLAY / COMBO", "TEMPERED / GLASS GUARD", "TOUCH / OCA GLASS", "DISPLAY CONNECTOR", "BATTERY LIST", "FRAME / MIDDLE FRAME", "BACK COVER", "POWER VOLUME FLEX", "CHARGING SUB BOARD", "SIM TRAY / CAMERA GLASS")
 
     Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar(title = "Seller Update Hub", subtitle = "Send model compatibility to AJAY MOBILE SHOP", onBack = onBack)
+        TopBar("Seller Update Hub", "Send model compatibility to Ajay Mobile Shop", onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SellerField("Seller Name", "e.g. Ajay", sellerName) { sellerName = it } }
             item { SellerField("Shop Name & City", "e.g. AJAY MOBILE SHOP, Raebareli", shopName) { shopName = it } }
@@ -464,7 +384,7 @@ fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit) {
                             "Category: $category",
                             "Model: $model",
                             "Compatible Models: $compatible",
-                            "Seller Contact: ${phone.ifBlank { "9651198682" }}"
+                            "Seller Contact: ${phone.ifBlank { "Not provided" }}"
                         ).joinToString("\n")
                         onSend("https://wa.me/919651198682?text=" + URLEncoder.encode(msg, "UTF-8"))
                     }.padding(15.dp),
@@ -500,45 +420,6 @@ fun SellerField(label: String, placeholder: String, value: String, onChange: (St
 }
 
 @Composable
-fun CategoryCard(category: ModelCategory, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(12.dp)).background(Surface)
-            .border(1.dp, Border, RoundedCornerShape(12.dp))
-            .clickable { onClick() }.padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(BrandLight), contentAlignment = Alignment.Center) {
-            Text(category.name.take(2).uppercase(), color = Brand, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(category.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${category.brands.size} brands · ${category.brands.sumOf { it.models.size }} models", color = Muted, fontSize = 12.sp)
-        }
-        Text("→", color = Brand, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun TopBar(title: String, subtitle: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Brand).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("←", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onBack() }.padding(end = 14.dp))
-        Column {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, fontFamily = FontFamily.Serif)
-            Text(subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-fun SupportChip(number: String, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Brand).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Text(number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-    }
-}
-
-@Composable
 fun UpdateScreen(
     state: UiState,
     onBack: () -> Unit,
@@ -559,12 +440,17 @@ fun UpdateScreen(
         Text("Current version: ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
 
-        if (!state.updateChecked) {
+        if (BuildConfig.DEBUG) {
+            Text("Preview build",color=Muted)
+        } else if (!state.updateChecked) {
             Text("Checking for updates…", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
                 Text("Check Now", color = Color.White, fontWeight = FontWeight.Bold)
             }
+        } else if (state.checkFailed) {
+            Text("Could not check for updates.",color=Muted)
+            TextButton(onClick=onCheck) { Text("Try again") }
         } else if (state.updateAvailable == null) {
             Text("You are on the latest version.", color = Green, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
@@ -608,24 +494,5 @@ fun UpdateScreen(
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onWebsite() }.padding(14.dp), contentAlignment = Alignment.Center) {
             Text("Visit Website", color = Brand, fontWeight = FontWeight.Bold)
         }
-    }
-}
-
-@Composable
-fun FeedbackScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
-        Spacer(Modifier.height(20.dp))
-        Text("Your Feedback Matters!", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-        Spacer(Modifier.height(12.dp))
-        Text("Share missing models or compatibility corrections directly with AJAY MOBILE SHOP on WhatsApp.", textAlign = TextAlign.Center, color = Muted)
-        Spacer(Modifier.height(20.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable {
-            onOpen("https://wa.me/919651198682?text=" + URLEncoder.encode("AJAY MOBILE SHOP — Model Update Request", "UTF-8"))
-        }.padding(14.dp), contentAlignment = Alignment.Center) { Text("WhatsApp · 9651198682", color = Color.White, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onOpen("tel:7992173502") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Call · 7992173502", color = Color.White, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFDD2A7B)).clickable { onOpen("https://instagram.com/prime_support_official") }.padding(14.dp), contentAlignment = Alignment.Center) { Text("Instagram · @prime_support_official", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }

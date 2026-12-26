@@ -114,7 +114,7 @@ object UpdateManager {
 
     private fun installApk(context: Context, file: File) {
         try {
-            val uri = FileProvider.getUriForFile(context, "com.unoworld.compat.fileprovider", file)
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
             context.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
