@@ -28,6 +28,19 @@ class CatalogTest {
         examples.forEach { (input,output) -> assertEquals(listOf(output),cleanRows(listOf(input))) }
         assertEquals(listOf(SOON),cleanRows(listOf("7. Example Mobile service point")))
     }
+    @Test fun backNavigation() {
+        assertEquals(BackAction.COLLAPSE,backAction("models","Vivo",true))
+        for (screen in listOf("models","brands","search")) assertEquals(BackAction.CLEAR,backAction(screen,"y20",false))
+        assertEquals(BackAction.BRANDS,backAction("models","",false))
+        for (screen in listOf("brands","search","seller","update")) assertEquals(BackAction.HOME,backAction(screen,"",false))
+        assertEquals(BackAction.EXIT,backAction("home","",false))
+    }
+    @Test fun liveRevisions() {
+        assertTrue(needsCatalog(0,14))
+        assertTrue(needsCatalog(14,15))
+        assertFalse(needsCatalog(15,15))
+        assertFalse(needsCatalog(15,14))
+    }
     @Test fun catalog() {
         val seed=File("src/main/assets/catalog.json").readText()
         val catalog = Json {ignoreUnknownKeys=true}.decodeFromString<Catalog>(seed)

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +62,16 @@ val RedHl = Color(0xFF713500)
 
 class MainActivity : ComponentActivity() {
     private val vm: CatalogViewModel by viewModels()
+    override fun onStart() {
+        super.onStart()
+        vm.startWatching()
+    }
+
+    override fun onStop() {
+        vm.stopWatching()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -75,6 +86,17 @@ fun openUrl(context: android.content.Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
     }
+}
+
+private fun openAdmin(context: android.content.Context) {
+    // Let the browser handle login cookies, backups and the return to the app.
+    val page = Uri.parse("https://rajmobile.shop/admin?from=app")
+    val tab = Intent(Intent.ACTION_VIEW,page).apply {
+        putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION",null) })
+        putExtra("android.support.customtabs.extra.TOOLBAR_COLOR",0xff0b214f.toInt())
+        putExtra("android.support.customtabs.extra.TITLE_VISIBILITY",1)
+    }
+    runCatching { context.startActivity(tab) }.onFailure { openUrl(context,page.toString()) }
 }
 
 fun highlightMatch(text: String, query: String): AnnotatedString {
@@ -131,15 +153,41 @@ fun PrimeApp(vm: CatalogViewModel) {
     val homeState = rememberLazyListState()
     val brandState = rememberLazyListState()
     var brandQuery by rememberSaveable { mutableStateOf("") }
+    var modelQuery by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf("") }
+    var listView by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val filter = when(screen) {
+        "models" -> modelQuery
+        "brands" -> brandQuery
+        "search" -> state.query
+        else -> ""
+    }
     val back: () -> Unit = {
-        if (screen == "search") vm.updateQuery("")
-        screen = if (screen=="models" && cat!=null) "brands" else "home"
+        focus.clearFocus(force=true)
+        when (backAction(screen,filter,expanded.isNotEmpty())) {
+            BackAction.COLLAPSE -> expanded = ""
+            BackAction.CLEAR -> when(screen) {
+                "models" -> modelQuery = ""
+                "brands" -> brandQuery = ""
+                else -> vm.updateQuery("")
+            }
+            BackAction.BRANDS -> { brandName=""; screen = if(cat!=null) "brands" else "home" }
+            BackAction.HOME -> { brandQuery=""; modelQuery=""; categoryName=""; brandName=""; screen="home" }
+            BackAction.EXIT -> Unit
+        }
     }
     BackHandler(enabled=screen!="home",onBack=back)
+    LaunchedEffect(state.catalog,screen) {
+        if (state.catalog != null && (screen=="brands" || screen=="models")) {
+            if (cat==null) { screen="home"; expanded=""; brandQuery=""; modelQuery="" }
+            else if (screen=="models" && brand==null) { screen="brands"; expanded=""; modelQuery="" }
+        }
+    }
     Column(Modifier.fillMaxSize().background(Surface).safeDrawingPadding().imePadding()) {
         when (screen) {
             "home" -> {
-                val columns = if (LocalConfiguration.current.screenWidthDp >= 650) 3 else 2
+                val columns = if (listView) 1 else if (LocalConfiguration.current.screenWidthDp >= 650) 3 else 2
                 LazyColumn(Modifier.fillMaxSize(),state=homeState,contentPadding=PaddingValues(bottom=24.dp)) {
                     item {
                         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff0b214f),Color(0xff1d49bc)))).padding(18.dp)) {
@@ -164,7 +212,10 @@ fun PrimeApp(vm: CatalogViewModel) {
                             }
                             Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) {
                                 Box(Modifier.size(7.dp).background(if(state.liveOnline) Color(0xff67ebbb) else Color(0xffffd479),CircleShape))
-                                Text(if (state.syncing) "Syncing" else if(state.liveOnline) "Live" else "Offline catalog",Modifier.padding(start=6.dp),color=Color.White,fontSize=12.sp)
+                                val checked = remember(state.checkedAt) {
+                                    if (state.checkedAt == 0L) "" else android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(state.checkedAt))
+                                }
+                                Text(if (state.syncing) "Syncing…" else if(state.liveOnline) "Live · "+checked else "Offline catalog",Modifier.padding(start=6.dp),color=Color.White,fontSize=12.sp)
                                 Spacer(Modifier.weight(1f))
                                 Text(cats.sumOf { it.brands.sumOf { b -> b.count } }.toString()+" entries",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
                             }
@@ -180,7 +231,16 @@ fun PrimeApp(vm: CatalogViewModel) {
                             Text("Categories",fontSize=20.sp,fontWeight=FontWeight.Bold,color=Ink)
                             Text("  "+cats.size,color=Muted,fontSize=15.sp)
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick={ screen="seller" }) { Text("Seller Update Hub",fontSize=13.sp) }
+                            TextButton(onClick={ listView=!listView; homeState.requestScrollToItem(0) }) {
+                                Glyph(if(listView) R.drawable.ic_grid else R.drawable.ic_list,Brand,18)
+                                Text(if(listView) "  Grid view" else "  List view",fontSize=13.sp)
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.padding(start=15.dp,end=15.dp,bottom=12.dp).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick={screen="seller"},modifier=Modifier.weight(1f),contentPadding=PaddingValues(7.dp)) { Text("Seller update",fontSize=13.sp) }
+                            OutlinedButton(onClick={openAdmin(context)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(7.dp)) { Text("Admin panel",fontSize=13.sp) }
                         }
                     }
                     items(cats.chunked(columns)) { line ->
@@ -191,14 +251,25 @@ fun PrimeApp(vm: CatalogViewModel) {
                                     .border(1.dp,Border,RoundedCornerShape(16.dp)).clickable {
                                         categoryName=c.name; brandName=""; brandQuery=""; brandState.requestScrollToItem(0); screen="brands"
                                     }.padding(13.dp)) {
-                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                                        PartIcon(index); Glyph(R.drawable.ic_arrow,Muted,16)
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(categoryLabel(c.name),fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=Ink)
-                                    Spacer(Modifier.height(4.dp))
                                     val count = c.brands.sumOf { it.count }
-                                    Text(entries(count),fontSize=12.sp,fontWeight=FontWeight.Medium,color=if (count==0) Gold else Muted)
+                                    if (listView) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                            PartIcon(index)
+                                            Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
+                                                Text(categoryLabel(c.name),fontSize=15.sp,fontWeight=FontWeight.Bold,color=Ink)
+                                                Text(entries(count),fontSize=12.sp,color=if(count==0) Gold else Muted)
+                                            }
+                                            Glyph(R.drawable.ic_arrow,Muted,16)
+                                        }
+                                    } else {
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                                            PartIcon(index); Glyph(R.drawable.ic_arrow,Muted,16)
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(categoryLabel(c.name),fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold,color=Ink)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(entries(count),fontSize=12.sp,fontWeight=FontWeight.Medium,color=if (count==0) Gold else Muted)
+                                    }
                                 }
                             }
                             repeat(columns-line.size) { Spacer(Modifier.weight(1f)) }
@@ -230,7 +301,7 @@ fun PrimeApp(vm: CatalogViewModel) {
                 LazyColumn(state=brandState,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     items(filtered) { b ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).border(1.dp,Border,RoundedCornerShape(14.dp))
-                            .clickable { brandName=b.name; screen="models" }.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                            .clickable { focus.clearFocus(); brandName=b.name; modelQuery=""; expanded=""; screen="models" }.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(highlightMatch(b.name,brandQuery),color=Ink,fontSize=15.sp,fontWeight=FontWeight.Bold)
                                 Text(entries(b.count),fontSize=13.sp,color=if (b.count>0) Muted else Gold)
@@ -241,7 +312,7 @@ fun PrimeApp(vm: CatalogViewModel) {
                 }
             }
             "models" -> {
-                var query by rememberSaveable { mutableStateOf("") }
+                val query = modelQuery
                 val hits = remember(query,brand,cat) {
                     val terms = words(query)
                     brand?.models.orEmpty().filter { it!=SOON }.mapNotNull { row ->
@@ -252,19 +323,19 @@ fun PrimeApp(vm: CatalogViewModel) {
                 TopBar(brandName,categoryLabel(categoryName)+" · "+(if(query.isNotBlank()&&hits.isEmpty()) "0 matches" else entries(hits.size)),back)
                 if ((brand?.count ?: 0)==0) Message(SOON)
                 else {
-                    SearchBox(query,{query=it},"Filter by model")
-                    Results(hits,query,query.isBlank() && brand?.models?.lastOrNull()==SOON)
+                    SearchBox(query,{modelQuery=it; expanded=""},"Filter by model")
+                    Results(hits,query,query.isBlank() && brand?.models?.lastOrNull()==SOON,expanded){expanded=it}
                 }
             }
             "search" -> {
                 TopBar("Search parts",state.hits.size.toString()+" matching entries",back)
-                SearchBox(state.query,vm::updateQuery,"Try Y20 folder or Samsung battery",true)
+                SearchBox(state.query,{ expanded=""; vm.updateQuery(it) },"Try Y20 folder or Samsung battery",true)
                 if(state.query.isBlank()) {
                     Text("Try a search",Modifier.padding(20.dp),fontWeight=FontWeight.SemiBold,color=Muted)
                     listOf("Y20 folder","Samsung battery","Redmi glass","iPhone SIM tray").forEach { ex ->
                         TextButton(onClick={vm.updateQuery(ex)},modifier=Modifier.padding(horizontal=14.dp)){Text(ex)}
                     }
-                } else Results(state.hits,state.query,false)
+                } else Results(state.hits,state.query,false,expanded){expanded=it}
             }
             "seller" -> SellerScreen(back,{ url -> openUrl(context,url) },cats.map { categoryLabel(it.name) })
             "update" -> UpdateScreen(state,back,vm::checkUpdate,{ url,sha,progress,status ->
@@ -301,7 +372,7 @@ fun PrimeApp(vm: CatalogViewModel) {
         Text(if(label==SOON) "Model details will appear here once added." else "Try another model or brand.",color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
     }
 }
-@Composable private fun Results(hits:List<SearchHit>,query:String,pending:Boolean) {
+@Composable private fun Results(hits:List<SearchHit>,query:String,pending:Boolean,expandedKey:String,toggle:(String)->Unit) {
     if (hits.isEmpty()) { Message("No matching model"); return }
     val clip = LocalClipboardManager.current
     val ctx=LocalContext.current
@@ -312,7 +383,8 @@ fun PrimeApp(vm: CatalogViewModel) {
             val text=remember(hit.model){rowText(hit.model)}
             val label=categoryLabel(hit.category)+" · "+hit.brand
             val shared=label+"\n"+text+"\nhttps://rajmobile.shop"
-            var expanded by remember(hit.model,query){mutableStateOf(false)}
+            val modelKey = hit.category + "/" + hit.brand + "/" + hit.model
+            val expanded = modelKey == expandedKey
             val long = text.length>240
             val match=remember(text,query){
                 val terms=words(query)
@@ -327,7 +399,7 @@ fun PrimeApp(vm: CatalogViewModel) {
                 Text(highlightMatch(text,query),fontSize=15.sp,lineHeight=23.sp,color=Ink,
                     maxLines=if(long && !expanded) 5 else Int.MAX_VALUE,overflow=TextOverflow.Ellipsis)
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    if(long) TextButton(onClick={expanded=!expanded}){ Text(if(expanded)"Show less" else "Show all") }
+                    if(long) TextButton(onClick={toggle(if (expanded) "" else modelKey)}){ Text(if(expanded)"Show less" else "Show all") }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick={clip.setText(AnnotatedString(shared)); android.widget.Toast.makeText(ctx,"Copied",android.widget.Toast.LENGTH_SHORT).show()}) {Glyph(R.drawable.ic_copy,Brand,19,"Copy compatibility")}
                     IconButton(onClick={ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {type="text/plain";putExtra(Intent.EXTRA_TEXT,shared)}, "Share compatibility"))}) {Glyph(R.drawable.ic_share,Brand,19,"Share compatibility")}
@@ -340,15 +412,24 @@ fun PrimeApp(vm: CatalogViewModel) {
 
 @Composable
 fun SellerScreen(onBack: () -> Unit, onSend: (String) -> Unit, categories: List<String>) {
-    var sellerName by remember { mutableStateOf("") }
-    var shopName by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(categories.firstOrNull() ?: "Folder / Display / Combo") }
-    var model by remember { mutableStateOf("") }
-    var compatible by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var sellerName by rememberSaveable { mutableStateOf("") }
+    var shopName by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(categories.firstOrNull() ?: "Folder / Display / Combo") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var compatible by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
 
+    var confirmLeave by rememberSaveable { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if(listOf(sellerName,shopName,model,compatible,phone).any { it.isNotBlank() }) confirmLeave=true else onBack()
+    }
+    BackHandler(onBack=leave)
+    if(confirmLeave) AlertDialog(onDismissRequest={confirmLeave=false},title={Text("Discard seller update?")},
+        text={Text("Your unsent details will be cleared.")},
+        confirmButton={TextButton(onClick={confirmLeave=false;onBack()}){Text("Discard")}},
+        dismissButton={TextButton(onClick={confirmLeave=false}){Text("Keep editing")}})
     Column(Modifier.fillMaxSize().background(Color.White)) {
-        TopBar("Seller Update Hub", "Send model compatibility to Ajay Mobile Shop", onBack)
+        TopBar("Seller Update Hub", "Send model compatibility to Ajay Mobile Shop", leave)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SellerField("Seller Name", "e.g. Ajay", sellerName) { sellerName = it } }
             item { SellerField("Shop Name & City", "e.g. AJAY MOBILE SHOP, Raebareli", shopName) { shopName = it } }
