@@ -47,7 +47,9 @@ class CatalogTest {
         assertEquals(15,catalog.categories.size)
         val brands = catalog.categories.flatMap{it.brands}
         assertEquals(103,brands.size)
-        assertEquals(2166,brands.sumOf{it.count})
+        assertEquals(2169,brands.sumOf{it.count})
+        assertTrue(brands.any { b -> b.models.any { "Vivo Y300 5G = Vivo Y200e 5G = Vivo T3 5G" in it } })
+        assertFalse(brands.any { b -> b.models.any { "OnePlus Noed 6" in it } })
         assertEquals(17,brands.count{it.count==0})
         assertTrue(brands.any { it.models.any { row -> row.contains("BN6D 5520 mAh = Redmi Note 15 5G = Poco M8 5G") } })
         assertTrue(brands.any { it.models.any { row -> row.contains("BA51 5500 mAh = Vivo V40e 5G = Vivo Y400 Pro 5G") } })

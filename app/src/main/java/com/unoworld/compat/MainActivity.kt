@@ -39,7 +39,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +61,7 @@ val RedHl = Color(0xFF713500)
 
 class MainActivity : ComponentActivity() {
     private val vm: CatalogViewModel by viewModels()
+    private val updater: UpdateManager by viewModels()
     override fun onStart() {
         super.onStart()
         vm.startWatching()
@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Color.White, surface = Surface)) {
-                PrimeApp(vm)
+                PrimeApp(vm, updater)
             }
         }
     }
@@ -141,8 +141,9 @@ private fun entries(n:Int) = if (n==0) SOON else if (n==1) "1 entry" else "$n en
     }
 }
 @Composable
-fun PrimeApp(vm: CatalogViewModel) {
+fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val updateState by updater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var screen by rememberSaveable { mutableStateOf("home") }
     var categoryName by rememberSaveable { mutableStateOf("") }
@@ -221,9 +222,13 @@ fun PrimeApp(vm: CatalogViewModel) {
                             }
                         }
                     }
-                    state.updateAvailable?.let { update -> item {
+                    (updateState.release ?: state.updateAvailable)?.let { update -> item {
                         Button(onClick={screen="update"},modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)) {
-                            Text("Update to "+update.versionName)
+                            Text(when (updateState.phase) {
+                                UpdatePhase.DOWNLOAD -> "Downloading " + update.versionName + " · View progress"
+                                UpdatePhase.IDLE, UpdatePhase.ERROR -> "Update to " + update.versionName
+                                else -> "View app update"
+                            })
                         }
                     }}
                     item {
@@ -338,9 +343,11 @@ fun PrimeApp(vm: CatalogViewModel) {
                 } else Results(state.hits,state.query,false,expanded){expanded=it}
             }
             "seller" -> SellerScreen(back,{ url -> openUrl(context,url) },cats.map { categoryLabel(it.name) })
-            "update" -> UpdateScreen(state,back,vm::checkUpdate,{ url,sha,progress,status ->
-                UpdateManager.startInAppUpdate(context,url,state.updateAvailable?.versionName ?: "",sha,progress,status)
-            },{ openUrl(context,"https://rajmobile.shop") })
+            "update" -> {
+                TopBar("App update", "Prime Support · " + BuildConfig.VERSION_NAME, back)
+                UpdateScreen(state, updateState, updater, vm::checkUpdate)
+            }
+
         }
     }
 }
@@ -495,83 +502,5 @@ fun SellerField(label: String, placeholder: String, value: String, onChange: (St
                 unfocusedTextColor = Ink
             )
         )
-    }
-}
-
-@Composable
-fun UpdateScreen(
-    state: UiState,
-    onBack: () -> Unit,
-    onCheck: () -> Unit,
-    onInstall: (String, String, (Int) -> Unit, (String) -> Unit) -> Unit,
-    onWebsite: () -> Unit
-) {
-    var progress by remember { mutableStateOf(0) }
-    var statusText by remember { mutableStateOf("") }
-    var downloading by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) { Text("← Back", color = Brand) }
-        Spacer(Modifier.height(16.dp))
-        Text("AJAY MOBILE SHOP", color = Brand, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-        Text("App Update", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-        Spacer(Modifier.height(8.dp))
-        Text("Current version: ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
-
-        if (BuildConfig.DEBUG) {
-            Text("Preview build",color=Muted)
-        } else if (!state.updateChecked) {
-            Text("Checking for updates…", color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
-                Text("Check Now", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        } else if (state.checkFailed) {
-            Text("Could not check for updates.",color=Muted)
-            TextButton(onClick=onCheck) { Text("Try again") }
-        } else if (state.updateAvailable == null) {
-            Text("You are on the latest version.", color = Green, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brand).clickable { onCheck() }.padding(14.dp), contentAlignment = Alignment.Center) {
-                Text("Check Again", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        } else {
-            val upd = state.updateAvailable!!
-            Text("New version available: ${upd.versionName}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            if (upd.releaseNotes.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(upd.releaseNotes, color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
-            }
-            Spacer(Modifier.height(16.dp))
-
-            if (downloading) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(statusText.ifEmpty { "Downloading… $progress%" }, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Green, trackColor = BrandLight)
-                    Spacer(Modifier.height(6.dp))
-                    Text("$progress%", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Green).clickable {
-                    downloading = true
-                    progress = 0
-                    statusText = "Starting download…"
-                    onInstall(upd.apkUrl, upd.sha256, { pct -> progress = pct }, { st -> statusText = st })
-                }.padding(16.dp), contentAlignment = Alignment.Center) {
-                    Text("Update Now — ${upd.versionName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onBack() }.padding(14.dp), contentAlignment = Alignment.Center) {
-                    Text("Later", color = Brand, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BrandLight).border(1.dp, Brand.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).clickable { onWebsite() }.padding(14.dp), contentAlignment = Alignment.Center) {
-            Text("Visit Website", color = Brand, fontWeight = FontWeight.Bold)
-        }
     }
 }

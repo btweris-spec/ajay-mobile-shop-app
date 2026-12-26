@@ -14,8 +14,8 @@ android {
         applicationId = "com.unoworld.compat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.6.0"
+        versionCode = 41
+        versionName = "3.6.1"
     }
 
     buildFeatures { compose = true; buildConfig = true }

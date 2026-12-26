@@ -1,127 +1,293 @@
 package com.unoworld.compat
 
-import android.app.DownloadManager
+import android.app.Application
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
-import android.os.Environment
-import android.provider.Settings
-import android.widget.Toast
-import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
+import okhttp3.Call
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.security.MessageDigest
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 
-object UpdateManager {
+internal enum class UpdatePhase {
+    IDLE, DOWNLOAD, VERIFY, READY, ALLOW, STAGING, WAIT, CONFIRM, INSTALL, ERROR, DONE
+}
+
+internal data class UpdateUi(
+    val phase: UpdatePhase = UpdatePhase.IDLE,
+    val release: UpdateManifest? = null,
+    val bytes: Long = 0L,
+    val total: Long = -1L,
+    val message: String = "",
+    val prompt: Intent? = null
+)
+
+private const val INSTALL_ACTION = "com.unoworld.compat.UPDATE_RESULT"
+private const val SESSION_KEY = "update_session"
+private data class InstallResult(val id: Int, val status: Int, val confirmation: Intent?)
+private val results = MutableStateFlow<InstallResult?>(null)
+
+// Only a PackageInstaller callback sent through our explicit PendingIntent can enter here.
+// Confirmation is launched by the foreground update screen, never by a background receiver.
+class UpdateStatusReceiver : BroadcastReceiver() {
+    @Suppress("DEPRECATION")
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != INSTALL_ACTION) return
+        val id = intent.getIntExtra(SESSION_KEY, -1)
+        if (id < 0 || intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, id) != id) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val prompt = if (status == PackageInstaller.STATUS_PENDING_USER_ACTION)
+            intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) else null
+        results.value = InstallResult(id, status, prompt)
+    }
+}
+
+internal fun installFailure(status: Int) = when (status) {
+    PackageInstaller.STATUS_FAILURE_ABORTED -> "Update cancelled. Tap Retry when you’re ready."
+    PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android blocked this update. Check install permissions or phone restrictions."
+    PackageInstaller.STATUS_FAILURE_STORAGE -> "Free some phone storage, then tap Retry."
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> "Android found a conflicting app or signature. Keep your installed app and contact support."
+    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "This version is incompatible with your phone."
+    PackageInstaller.STATUS_FAILURE_INVALID -> "Android rejected this file. Tap Retry to download it again."
+    else -> "Android could not finish the update. Tap Retry."
+}
+
+class UpdateManager(app: Application) : AndroidViewModel(app) {
     private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+        .followRedirects(false).followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(4, TimeUnit.MINUTES).build()
+    private val pm = app.packageManager
+    private val directory = File(app.cacheDir, "prime-updates")
+    private val current = MutableStateFlow(UpdateUi())
+    internal val state = current.asStateFlow()
+    @Volatile private var call: Call? = null
+    private var task: Job? = null
+    private var timeout: Job? = null
+    private var sessionId = -1
+    private fun apk(update: UpdateManifest) = File(directory, "release-" + update.versionCode + ".apk")
 
-    private fun resolveUrl(url: String): String {
-        return try {
-            val req = Request.Builder().url(url).head().build()
-            client.newCall(req).execute().use { r -> r.request.url.toString() }
-        } catch (e: Exception) { url }
+    init {
+        viewModelScope.launch {
+            results.filterNotNull().collect { event ->
+                if (event.id == sessionId) handleResult(event)
+                results.compareAndSet(event, null)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            directory.listFiles()?.forEach { file ->
+                val code = file.name.removePrefix("release-").removeSuffix(".apk").toIntOrNull()
+                if (code != null && code <= BuildConfig.VERSION_CODE) file.delete()
+            }
+        }
     }
 
-    fun startInAppUpdate(
-        context: Context,
-        apkUrl: String,
-        versionName: String,
-        expectedSha256: String = "",
-        onProgress: (Int) -> Unit = {},
-        onStatus: (String) -> Unit = {}
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(context, "Allow 'Install unknown apps' then tap update again", Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+    private fun phase(next: UpdatePhase, message: String = "", prompt: Intent? = null) {
+        current.update { it.copy(phase = next, message = message, prompt = prompt) }
+    }
+
+    private fun fail(message: String) {
+        timeout?.cancel()
+        sessionId = -1
+        phase(UpdatePhase.ERROR, message)
+    }
+
+    internal fun download(release: UpdateManifest) {
+        if (task?.isActive == true || current.value.phase !in setOf(UpdatePhase.IDLE, UpdatePhase.ERROR)) return
+        if (BuildConfig.DEBUG || !validRelease(release, BuildConfig.VERSION_CODE)) {
+            fail("The release changed. Check for updates again.")
             return
         }
-
-        onStatus("Preparing download…")
-        onProgress(0)
-
-        Thread {
-            val direct = resolveUrl(apkUrl)
-            val fileName = "PRIME-$versionName.apk"
-            val request = DownloadManager.Request(Uri.parse(direct))
-                .setTitle("PRIME SUPPORT Update")
-                .setDescription("Downloading $versionName")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName)
-                .setMimeType("application/vnd.android.package-archive")
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(true)
-
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val id = dm.enqueue(request)
-            val q = DownloadManager.Query().setFilterById(id)
-            var lastPct = -1
-            var done = false
-
-            while (!done) {
-                Thread.sleep(400)
-                dm.query(q).use { c ->
-                    if (c.moveToFirst()) {
-                        val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                        val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                        val sofar = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                        val pct = if (total > 0) ((sofar * 100) / total).toInt() else 0
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress(pct)
-                            onStatus("Downloading… $pct%")
+        current.value = UpdateUi(UpdatePhase.VERIFY, release)
+        task = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (!directory.isDirectory && !directory.mkdirs()) throw UpdateProblem("Cannot save this update. Check free storage.")
+                    val file = apk(release)
+                    if (file.exists() && verified(file, release)) return@withContext
+                    file.delete()
+                    directory.listFiles()?.forEach { if (it.name.endsWith(".part")) it.delete() }
+                    val temp = File.createTempFile("fetch-", ".part", directory)
+                    try {
+                        phase(UpdatePhase.DOWNLOAD)
+                        downloadRelease(client, temp, { active ->
+                            call = active
+                            ensureActive()
+                        }) { bytes, total ->
+                            ensureActive()
+                            current.update { it.copy(bytes = bytes, total = total) }
                         }
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            done = true
-                            onProgress(100)
-                            onStatus("Installing…")
-                            val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
-                            if (file.exists()) {
-                                if (expectedSha256.isNotBlank()) {
-                                    val actual = sha256(file)
-                                    if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                                        onStatus("Checksum mismatch")
-                                        Toast.makeText(context, "APK checksum mismatch", Toast.LENGTH_LONG).show()
-                                        return@Thread
-                                    }
-                                }
-                                android.os.Handler(android.os.Looper.getMainLooper()).post { installApk(context, file) }
-                            }
-                        } else if (status == DownloadManager.STATUS_FAILED) {
-                            done = true
-                            onStatus("Download failed")
-                            Toast.makeText(context, "Update download failed", Toast.LENGTH_LONG).show()
+                        ensureActive()
+                        phase(UpdatePhase.VERIFY)
+                        if (!temp.renameTo(file)) throw UpdateProblem("Cannot save the update. Check free storage.")
+                        if (!verified(file, release)) {
+                            file.delete()
+                            throw UpdateProblem("APK verification failed. Check for the latest version and try again.")
                         }
+                    } finally {
+                        temp.delete()
                     }
                 }
+                phase(UpdatePhase.READY)
+            } catch (e: Exception) {
+                if (!isActive || e is CancellationException) current.value = UpdateUi()
+                else fail(when (e) {
+                    is UpdateProblem -> e.message ?: "Download failed. Tap Retry."
+                    is SocketTimeoutException -> "Download timed out. Check your connection and tap Retry."
+                    else -> "Unable to download the update. Check your internet and free storage."
+                })
+            } finally {
+                call = null
             }
-        }.start()
+        }
     }
 
-    private fun sha256(file: File): String = try {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(8192)
-            var n = input.read(buf)
-            while (n > 0) { md.update(buf, 0, n); n = input.read(buf) }
-        }
-        md.digest().joinToString("") { "%02x".format(it) }
-    } catch (e: Exception) { "" }
+    internal fun cancelDownload() {
+        if (current.value.phase != UpdatePhase.DOWNLOAD) return
+        task?.cancel()
+        call?.cancel()
+    }
 
-    private fun installApk(context: Context, file: File) {
-        try {
-            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        } catch (e: Exception) {
-            Toast.makeText(context, "Install failed: ${e.message}", Toast.LENGTH_LONG).show()
+    @Suppress("DEPRECATION")
+    private fun verified(file: File, release: UpdateManifest): Boolean {
+        if (!file.isFile || file.length() !in 1L..MAX_UPDATE_BYTES || !matchesChecksum(file, release.sha256)) return false
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
+        val installed = pm.getPackageInfo(getApplication<Application>().packageName, flags)
+        fun PackageInfo.signers(): Set<Signature> =
+            (if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures)?.toSet().orEmpty()
+        val code = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+        return releaseMatches(release, BuildConfig.VERSION_CODE, installed.packageName, installed.signers(),
+            archive.packageName, code, archive.versionName, archive.signers())
+    }
+
+    internal fun permissionReturned() {
+        if (current.value.phase != UpdatePhase.ALLOW) return
+        if (canInstall()) phase(UpdatePhase.READY)
+        else phase(UpdatePhase.ALLOW, "Install permission is still off. Allow Prime Support, then come back here.")
+    }
+
+    internal fun settingsFailed() = fail("Open the phone’s Install unknown apps settings and allow Prime Support, then retry.")
+    internal fun promptFailed() = fail("Android could not open its install confirmation. Tap Retry.")
+    private fun canInstall() = Build.VERSION.SDK_INT < 26 || pm.canRequestPackageInstalls()
+
+    internal fun beginInstall() {
+        if (current.value.phase != UpdatePhase.READY) return
+        val release = current.value.release ?: return
+        if (!canInstall()) {
+            phase(UpdatePhase.ALLOW, "Android needs permission to update Prime Support. Allow this app, then return here.")
+            return
         }
+        phase(UpdatePhase.STAGING)
+        task = viewModelScope.launch {
+            val installer = pm.packageInstaller
+            var created = -1
+            var committed = false
+            try {
+                withContext(Dispatchers.IO) {
+                    val file = apk(release)
+                    if (!file.isFile) throw UpdateProblem("The phone cleared the download. Tap Retry.")
+                    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                        setAppPackageName(getApplication<Application>().packageName)
+                        setSize(file.length())
+                        if (Build.VERSION.SDK_INT >= 31)
+                            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                    }
+                    created = installer.createSession(params)
+                    installer.openSession(created).use { session ->
+                        session.openWrite("base.apk", 0, file.length()).use { output ->
+                            file.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                            session.fsync(output)
+                        }
+                        ensureActive()
+                        val context = getApplication<Application>()
+                        val target = Intent(context, UpdateStatusReceiver::class.java)
+                            .setAction(INSTALL_ACTION).putExtra(SESSION_KEY, created)
+                        // Android fills in status extras. Use one explicit, private receiver per session.
+                        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                            (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                        val callback = PendingIntent.getBroadcast(context, created, target, flags)
+                        withContext(Dispatchers.Main.immediate) {
+                            sessionId = created
+                            phase(UpdatePhase.WAIT)
+                            watch(created)
+                        }
+                        session.commit(callback.intentSender)
+                        committed = true
+                    }
+                }
+            } catch (e: Exception) {
+                if (isActive && !committed) fail(when (e) {
+                    is SecurityException -> "Android did not allow installation. Check permission and tap Retry."
+                    is UpdateProblem -> e.message ?: "Update file unavailable. Tap Retry."
+                    else -> "Could not prepare the update. Check free storage and tap Retry."
+                })
+            } finally {
+                if (!committed && created >= 0) withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { installer.abandonSession(created) }
+                }
+            }
+        }
+    }
+
+    private fun watch(id: Int) {
+        timeout?.cancel()
+        timeout = viewModelScope.launch {
+            delay(120_000)
+            if (sessionId == id) {
+                sessionId = -1
+                phase(UpdatePhase.ERROR, "No result from Android. Check for updates again before retrying.")
+            }
+        }
+    }
+
+    internal fun confirm(): Intent? {
+        val intent = current.value.prompt ?: return null
+        if (current.value.phase != UpdatePhase.CONFIRM) return null
+        phase(UpdatePhase.INSTALL)
+        watch(sessionId)
+        return intent
+    }
+
+    private fun handleResult(result: InstallResult) {
+        timeout?.cancel()
+        when (result.status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val intent = result.confirmation ?: return promptFailed()
+                phase(UpdatePhase.CONFIRM, prompt = intent)
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                sessionId = -1
+                phase(UpdatePhase.DONE)
+            }
+            else -> {
+                if (result.status == PackageInstaller.STATUS_FAILURE_INVALID)
+                    current.value.release?.let { apk(it).delete() }
+                fail(installFailure(result.status))
+            }
+        }
+    }
+
+    internal fun reset() {
+        if (current.value.phase in setOf(UpdatePhase.ERROR, UpdatePhase.ALLOW)) current.value = UpdateUi()
+    }
+
+    override fun onCleared() {
+        call?.cancel()
+        super.onCleared()
     }
 }

@@ -148,7 +148,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             val manifest = withContext(Dispatchers.IO) {
                 runCatching { json.decodeFromString<UpdateManifest>(get("app/latest-manifest")) }.getOrNull()
             }
-            val valid = manifest?.takeIf { it.available && it.versionCode > 0 && it.apkUrl == "https://rajmobile.shop/api/app/latest" }
+            val valid = manifest?.takeIf { it.available && it.versionCode > 0 && it.apkUrl == RELEASE_URL && it.versionName.isNotBlank() }
             val next = valid?.takeIf { it.versionCode > BuildConfig.VERSION_CODE && !BuildConfig.DEBUG }
             _state.update { it.copy(updateChecked=true,checkFailed=valid==null,updateAvailable=next) }
         }
