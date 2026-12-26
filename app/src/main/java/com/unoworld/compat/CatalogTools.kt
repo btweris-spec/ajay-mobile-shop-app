@@ -11,11 +11,29 @@ private val heading = Regex("(?:universal (?:[a-z ]+ list|power volum[e]? flex)|
 private val onlySource = Regex("\\([^()]+(?:mobile|telecom|spare|shop)[^()]*\\)", RegexOption.IGNORE_CASE)
 private val prefixMarks = Regex("^[\\s\\d.:)_#•–—-]+")
 private val otherMarks = Regex("[✅✔️.!\\s:_–—-]+")
-private val source = Regex("^\\(([^)]*(?:mobile|shop|tech spare|telecom|spare parts|enterprise|agency|communication|center|itworld|folders)[^)]*)\\)\\s*\\.?\\s*",RegexOption.IGNORE_CASE)
 private val codeSpace = Regex("""\b([a-z]{1,3}) +(?=[0-9])""")
 private val symbols = Regex("[^a-z0-9]+")
 
 fun cleanSpace(s: String) = s.replace(zeroWidth,"").replace(spaces," ").trim()
+// Also clean cached catalogs from older releases, without removing technical notes.
+private val shopWord = Regex("""\b(?:mobiles?|mobail|tel[ei]com|shops?|spares?|agency|unique center|service cent(?:er|re)|communications?|enterprises?|itworld|folders)\b""", RegexOption.IGNORE_CASE)
+private val looseShop = Regex("""^[*=\s]*(?:[a-z.]+\s+){1,5}(?:mobiles?|mobail|tel[ei]com|shop)\b(?:\s+service point)?(?:\s*\([^()]*\)|\s+[a-z]+\s*\)|\s+[a-z]+(?=\s+(?:vivo|iqoo|oppo|realme|oneplus|infinix|tecno|samsung|redmi|poco|moto)\b))?(?=\s|$)""", RegexOption.IGNORE_CASE)
+private val note = Regex("""\[[^\]]+\]|\([^()]*\)""")
+private val edges = Regex("""^[\s=*.:–—-]+|[\s=]+$""")
+private val joins = Regex("""(?:✅\s*)?=(?:\s*=)*""")
+fun withoutShopLabels(input: String): String {
+    val row = cleanSpace(input)
+    if (!shopWord.containsMatchIn(row)) return row
+    val prefix = serial.find(row)?.value.orEmpty()
+    val raw = row.drop(prefix.length)
+    val clean = note.replace(raw) { if (shopWord.containsMatchIn(it.value)) " = " else it.value }
+        .replace(looseShop,"")
+    if (clean == raw) return row
+    val body = cleanSpace(clean.replace(edges,"").replace(joins," = "))
+    if (body.isEmpty()) return ""
+    return if (prefix.isEmpty()) body else prefix.takeWhile { it.isDigit() } + ". " + body
+}
+
 fun isPending(s: String): Boolean {
     val t = cleanSpace(s).replace(prefixMarks, "").replace(otherMarks, "")
     return t.isBlank() || placeholders.matches(t) || onlySource.matches(t)
@@ -37,15 +55,14 @@ fun cleanRows(rows: List<String>): List<String> {
     val out = ArrayList<String>()
     var pending = false
     for (raw in rows) {
-        val row = cleanSpace(raw)
+        val row = withoutShopLabels(raw)
         if (isTitle(row)) continue
         if (isPending(row)) pending = true else out.add(row)
     }
     if (pending || out.isEmpty()) out.add(SOON)
     return out
 }
-fun rowText(row: String) = row.replace(serial, "").replace(source,"").trimEnd(' ', '=', '✅')
-fun rowCredit(row: String) = source.find(row.replace(serial,""))?.groupValues?.get(1)?.trim()
+fun rowText(row: String) = row.replace(serial, "").trimStart(' ', '=').trimEnd(' ', '=', '✅')
 fun norm(s: String) = s.lowercase(Locale.ROOT).replace(symbols," ").trim()
 fun words(q: String) = norm(q).split(" ").filter { it.isNotBlank() }.map {
     when (it) {

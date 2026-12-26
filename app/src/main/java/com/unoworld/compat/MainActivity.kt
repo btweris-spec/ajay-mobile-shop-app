@@ -310,9 +310,8 @@ fun PrimeApp(vm: CatalogViewModel) {
     LazyColumn(state=scroll,contentPadding=PaddingValues(15.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         itemsIndexed(hits) { i, hit ->
             val text=remember(hit.model){rowText(hit.model)}
-            val credit=remember(hit.model){rowCredit(hit.model)}
             val label=categoryLabel(hit.category)+" · "+hit.brand
-            val shared=label+"\n"+text+(credit?.let { "\n"+it } ?: "")+"\nhttps://rajmobile.shop"
+            val shared=label+"\n"+text+"\nhttps://rajmobile.shop"
             var expanded by remember(hit.model,query){mutableStateOf(false)}
             val long = text.length>240
             val match=remember(text,query){
@@ -327,7 +326,6 @@ fun PrimeApp(vm: CatalogViewModel) {
                     Text(highlightMatch(match,query),color=Ink,fontWeight=FontWeight.Bold,fontSize=15.sp)
                 Text(highlightMatch(text,query),fontSize=15.sp,lineHeight=23.sp,color=Ink,
                     maxLines=if(long && !expanded) 5 else Int.MAX_VALUE,overflow=TextOverflow.Ellipsis)
-                if(credit!=null) Text(credit,Modifier.padding(top=6.dp),fontSize=11.sp,color=Muted)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     if(long) TextButton(onClick={expanded=!expanded}){ Text(if(expanded)"Show less" else "Show all") }
                     Spacer(Modifier.weight(1f))

@@ -7,7 +7,7 @@ import java.io.File
 
 class CatalogTest {
     @Test fun pending() {
-        val gaps = listOf("", " ", "App List", "New List", "58.", "58", "58. ✅", "58. coming soon list","10.(Rajaram telecom Raipur) ✅")
+        val gaps = listOf("", " ", "App List", "New List", "58.", "58", "58. ✅", "58. coming soon list","10.(Example telecom City) ✅")
         assertEquals(listOf(SOON), cleanRows(gaps))
         assertEquals(listOf(SOON), cleanRows(emptyList()))
         assertEquals(listOf(SOON), cleanRows(listOf("📱 Universal Combo List 📱")))
@@ -15,6 +15,18 @@ class CatalogTest {
         assertEquals("Vivo Y20",rowText("58. Vivo Y20 ✅"))
         assertEquals("(OLED ONLY) Vivo Y20",rowText("58. (OLED ONLY) Vivo Y20 ✅"))
         assertEquals("Fingerprint Flex", title("15. FINGERPRINT FLEX"))
+    }
+    @Test fun removeShopLabels() {
+        val examples = mapOf(
+            "1. (Example Mobile City) Vivo Y20 = Vivo Y20G ✅" to "1. Vivo Y20 = Vivo Y20G ✅",
+            "2. = Example Telicom City) Vivo Y19e = Vivo Y04" to "2. Vivo Y19e = Vivo Y04",
+            "3. * Example Mobile (City) Realme C25 = Realme C25s" to "3. Realme C25 = Realme C25s",
+            "4. Samsung A16 = (Example Communication) Samsung M16" to "4. Samsung A16 = Samsung M16",
+            "5. [Example Mobile (City)] Moto G24 (India)" to "5. Moto G24 (India)",
+            "6. (OLED ONLY) Vivo S1 = Vivo S2 (Curved)" to "6. (OLED ONLY) Vivo S1 = Vivo S2 (Curved)"
+        )
+        examples.forEach { (input,output) -> assertEquals(listOf(output),cleanRows(listOf(input))) }
+        assertEquals(listOf(SOON),cleanRows(listOf("7. Example Mobile service point")))
     }
     @Test fun catalog() {
         val seed=File("src/main/assets/catalog.json").readText()
@@ -27,7 +39,10 @@ class CatalogTest {
         assertTrue(brands.any { it.models.any { row -> row.contains("BN6D 5520 mAh = Redmi Note 15 5G = Poco M8 5G") } })
         assertTrue(brands.any { it.models.any { row -> row.contains("BA51 5500 mAh = Vivo V40e 5G = Vivo Y400 Pro 5G") } })
         assertTrue(brands.any { it.models.any { row -> row.contains("BN5Q 5000 mAh = Redmi 13C 5G = Poco M6 5G = Poco C65") } })
+        assertTrue(brands.any { it.models.any { row -> row.contains("BA90 6500 mAh = Vivo Y300i 5G = Iqoo Z10x 5G") } })
+        val shop = Regex("""\b(?:mobile|mobail|tel[ei]com|shop|spare|agency|communication|enterprise|itworld|folders)\b""", RegexOption.IGNORE_CASE)
         brands.forEach { b ->
+            assertFalse(b.models.any { shop.containsMatchIn(it) })
             assertEquals(b.models,cleanRows(b.models))
             assertTrue(b.models.count{it==SOON}<=1)
             assertTrue(b.models.filter{it!=SOON}.all{rowText(it).isNotBlank()})
