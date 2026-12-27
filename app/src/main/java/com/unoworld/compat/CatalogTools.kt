@@ -47,7 +47,7 @@ private fun isTitle(s: String): Boolean {
 fun cleanName(s: String) = if (isPending(s)) SOON else cleanSpace(s).replace(serial,"")
 fun title(s: String) = cleanName(s).split(" ").joinToString(" ") {
     when(it.uppercase(Locale.ROOT)){
-        "OCA","SIM","UV","LCD","USB" -> it.uppercase(Locale.ROOT)
+        "OCA","SIM","UV","LCD","USB","PCB" -> it.uppercase(Locale.ROOT)
         else -> it.lowercase(Locale.ROOT).replaceFirstChar { ch -> ch.uppercaseChar() }
     }
 }
@@ -64,7 +64,24 @@ fun cleanRows(rows: List<String>): List<String> {
 }
 fun rowText(row: String) = row.replace(serial, "").trimStart(' ', '=').trimEnd(' ', '=', '✅')
 fun norm(s: String) = s.lowercase(Locale.ROOT).replace(symbols," ").trim()
-fun words(q: String) = norm(q).split(" ").filter { it.isNotBlank() }.map {
+// Keep the upstream category key intact in storage. Add the local name only once in the UI and index.
+fun partName(raw: String): String {
+    val name = cleanName(raw)
+    val key = " " + norm(name) + " "
+    return if (" charging flex " in key && " pcb " !in key) "$name / PCB" else name
+}
+
+private val partAliases = listOf(
+    Regex("""\bp c b\b""") to "pcb",
+    Regex("""\bcharging patta\b""") to "charging flex",
+    Regex("""\b(?:subboard|charging board)\b""") to "sub board",
+    Regex("""\bscreen guard\b""") to "glass guard",
+    Regex("""\bfinger print\b""") to "fingerprint"
+)
+
+fun words(q: String) = partAliases.fold(norm(q)) { query, (alias, term) ->
+    query.replace(alias, term)
+}.split(" ").filter { it.isNotBlank() }.map {
     when (it) {
         "temple", "templer", "temper" -> "tempered"
         "battrey","batery","batterie" -> "battery"

@@ -28,6 +28,21 @@ class CatalogTest {
         examples.forEach { (input,output) -> assertEquals(listOf(output),cleanRows(listOf(input))) }
         assertEquals(listOf(SOON),cleanRows(listOf("7. Example Mobile service point")))
     }
+    @Test fun partNames() {
+        val flex = partName("14. MAIN FLEX / CHARGING FLEX")
+        assertEquals("Main Flex / Charging Flex / PCB", title(flex))
+        assertEquals(flex, partName(flex))
+        val board = partName("9. CHARGING SUB BOARD")
+        for (query in listOf("pcb", "P.C.B.", "charging pcb", "charging patta", "main flex")) {
+            assertTrue(score(norm(flex),words(query)) >= 0)
+            assertTrue(score(norm(board),words(query)) < 0)
+        }
+        assertTrue(score(norm("$flex Realme 14x 5G"),words("14x pcb")) >= 0)
+        assertTrue(score(norm(board),words("charging board")) >= 0)
+        assertTrue(score(norm(board),words("subboard")) >= 0)
+        assertTrue(score(norm("Tempered / Glass Guard"),words("screen guard")) >= 0)
+        assertTrue(score(norm("Fingerprint Flex"),words("finger print")) >= 0)
+    }
     @Test fun backNavigation() {
         assertEquals(BackAction.COLLAPSE,backAction("models","Vivo",true))
         for (screen in listOf("models","brands","search")) assertEquals(BackAction.CLEAR,backAction(screen,"y20",false))
@@ -46,11 +61,11 @@ class CatalogTest {
         val catalog = Json {ignoreUnknownKeys=true}.decodeFromString<Catalog>(seed)
         assertEquals(15,catalog.categories.size)
         val brands = catalog.categories.flatMap{it.brands}
-        assertEquals(103,brands.size)
-        assertEquals(2169,brands.sumOf{it.count})
+        assertEquals(104,brands.size)
+        assertEquals(2182,brands.sumOf{it.count})
         assertTrue(brands.any { b -> b.models.any { "Vivo Y300 5G = Vivo Y200e 5G = Vivo T3 5G" in it } })
         assertFalse(brands.any { b -> b.models.any { "OnePlus Noed 6" in it } })
-        assertEquals(17,brands.count{it.count==0})
+        assertEquals(16,brands.count{it.count==0})
         assertTrue(brands.any { it.models.any { row -> row.contains("BN6D 5520 mAh = Redmi Note 15 5G = Poco M8 5G") } })
         assertTrue(brands.any { it.models.any { row -> row.contains("BA51 5500 mAh = Vivo V40e 5G = Vivo Y400 Pro 5G") } })
         assertTrue(brands.any { it.models.any { row -> row.contains("BN5Q 5000 mAh = Redmi 13C 5G = Poco M6 5G = Poco C65") } })

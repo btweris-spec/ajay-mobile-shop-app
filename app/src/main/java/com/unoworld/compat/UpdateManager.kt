@@ -178,10 +178,10 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     internal fun permissionReturned() {
         if (current.value.phase != UpdatePhase.ALLOW) return
         if (canInstall()) phase(UpdatePhase.READY)
-        else phase(UpdatePhase.ALLOW, "Install permission is still off. Allow Prime Support, then come back here.")
+        else phase(UpdatePhase.ALLOW, "Install permission is still off. Allow Combo Solution, then come back here.")
     }
 
-    internal fun settingsFailed() = fail("Open the phone’s Install unknown apps settings and allow Prime Support, then retry.")
+    internal fun settingsFailed() = fail("Open the phone’s Install unknown apps settings and allow Combo Solution, then retry.")
     internal fun promptFailed() = fail("Android could not open its install confirmation. Tap Retry.")
     private fun canInstall() = Build.VERSION.SDK_INT < 26 || pm.canRequestPackageInstalls()
 
@@ -189,7 +189,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
         if (current.value.phase != UpdatePhase.READY) return
         val release = current.value.release ?: return
         if (!canInstall()) {
-            phase(UpdatePhase.ALLOW, "Android needs permission to update Prime Support. Allow this app, then return here.")
+            phase(UpdatePhase.ALLOW, "Android needs permission to update Combo Solution. Allow this app, then return here.")
             return
         }
         phase(UpdatePhase.STAGING)
@@ -202,7 +202,10 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                     val file = apk(release)
                     if (!file.isFile) throw UpdateProblem("The phone cleared the download. Tap Retry.")
                     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                        setAppPackageName(getApplication<Application>().packageName)
+                        val app = getApplication<Application>()
+                        setAppPackageName(app.packageName)
+                        setAppLabel(app.getString(R.string.app_name))
+                        setAppIcon(android.graphics.BitmapFactory.decodeResource(app.resources, R.mipmap.ic_launcher))
                         setSize(file.length())
                         if (Build.VERSION.SDK_INT >= 31)
                             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)

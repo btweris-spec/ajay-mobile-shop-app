@@ -77,9 +77,9 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         phase == UpdatePhase.VERIFY -> "Checking the version and signing certificate."
         phase == UpdatePhase.INSTALL -> "Confirm the update in the Android window. You can keep your existing app data."
         busy -> "Please wait a moment."
-        phase == UpdatePhase.DONE -> "Reopen Prime Support to use this version."
+        phase == UpdatePhase.DONE -> "Reopen Combo Solution to use this version."
         failed -> "Couldn’t check for updates. Check your internet and try again."
-        release != null -> "Download inside Prime Support, then confirm the update with Android."
+        release != null -> "Download inside Combo Solution, then confirm the update with Android."
         else -> "New models sync automatically. No APK update is needed for catalog changes."
     }
 
@@ -89,7 +89,7 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
             RoundedCornerShape(20.dp)).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)))
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Text("Prime Support", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Combo Solution", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("Installed " + BuildConfig.VERSION_NAME, color = Color(0xffd4e2ff), fontSize = 14.sp)
             }
         }
@@ -150,7 +150,7 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_shield), null, tint = Green, modifier = Modifier.size(22.dp))
-            Text("Only updates signed for Prime Support can be installed.", Modifier.padding(start = 10.dp),
+            Text("Only updates signed for Combo Solution can be installed.", Modifier.padding(start = 10.dp),
                 color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         }
     }

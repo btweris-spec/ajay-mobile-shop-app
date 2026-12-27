@@ -38,32 +38,33 @@ jobs:
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk release/UNOWORLD-$VERSION.apk
+          cp app/build/outputs/apk/release/app-release.apk release/Combo-Solution-$VERSION.apk
+          SHA256=$(sha256sum "release/Combo-Solution-$VERSION.apk" | cut -d" " -f1)
           cat > release/latest.json << JSON
-          {"versionName":"$VERSION","versionCode":$CODE,"apkUrl":"https://rajmobile.shop/api/app/latest","available":true}
+          {"versionName":"$VERSION","versionCode":$CODE,"apkUrl":"https://rajmobile.shop/api/app/latest","available":true,"fileName":"Combo-Solution-$VERSION.apk","sha256":"$SHA256"}
           JSON
           ls -la release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: Combo-Solution-APK
+          path: release/Combo-Solution-*.apk
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-aab
+          name: Combo-Solution-AAB
           path: app/build/outputs/bundle/release/*.aab
 
       - name: Publish Latest Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "UNOWORLD Latest"
+          name: "Combo Solution Latest"
           make_latest: true
           files: |
-            release/UNOWORLD-*.apk
+            release/Combo-Solution-*.apk
             release/latest.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

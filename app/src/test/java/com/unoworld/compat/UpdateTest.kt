@@ -14,8 +14,8 @@ import java.util.concurrent.CancellationException
 
 class UpdateTest {
     private val next = UpdateManifest("3.6.1", 41, RELEASE_URL, available = true)
-    private val link = "https://github.com/btweris-spec/ajay-mobile-shop-app/releases/download/latest/UNOWORLD-3.6.1.apk"
-    private val asset = "https://release-assets.githubusercontent.com/test.apk?file=Prime"
+    private val link = "https://github.com/btweris-spec/ajay-mobile-shop-app/releases/download/latest/Combo-Solution-3.6.1.apk"
+    private val asset = "https://release-assets.githubusercontent.com/test.apk?file=Combo"
 
     @Test fun releaseIdentity() {
         fun matches(version: Long = 41, name: String = "3.6.1", id: String = "com.unoworld.compat",
@@ -37,7 +37,7 @@ class UpdateTest {
         for (url in listOf(RELEASE_URL,link,asset)) assertTrue(trustedRelease(url.toHttpUrl()))
         for (url in listOf("http://rajmobile.shop/api/app/latest","https://other.test/file.apk",
             "https://rajmobile.shop.other.test/api/app/latest","https://rajmobile.shop:444/api/app/latest",
-            "https://github.com/someone/else/releases/download/latest/prime.apk","https://rajmobile.shop/admin"))
+            "https://github.com/someone/else/releases/download/latest/combo.apk","https://rajmobile.shop/admin"))
             assertFalse(trustedRelease(url.toHttpUrl()))
     }
 

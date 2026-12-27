@@ -37,7 +37,7 @@ data class UiState(
 private fun Catalog.cleaned(): Catalog {
     require(categories.isNotEmpty())
     return Catalog(categories.map { c ->
-        ModelCategory(cleanName(c.name),c.brands.map { b -> ModelBrand(cleanName(b.name),cleanRows(b.models)) })
+        ModelCategory(partName(c.name),c.brands.map { b -> ModelBrand(cleanName(b.name),cleanRows(b.models)) })
     })
 }
 private fun Catalog.index() = categories.flatMap { c ->

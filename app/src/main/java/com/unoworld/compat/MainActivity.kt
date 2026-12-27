@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Brand, background = Color.White, surface = Surface)) {
-                PrimeApp(vm, updater)
+                ComboApp(vm, updater)
             }
         }
     }
@@ -141,7 +142,7 @@ private fun entries(n:Int) = if (n==0) SOON else if (n==1) "1 entry" else "$n en
     }
 }
 @Composable
-fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
+fun ComboApp(vm: CatalogViewModel, updater: UpdateManager) {
     val state by vm.state.collectAsStateWithLifecycle()
     val updateState by updater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -195,7 +196,7 @@ fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Image(painterResource(R.mipmap.ic_launcher),null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
                                 Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
-                                    Text("Prime Support",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.ExtraBold)
+                                    Text(stringResource(R.string.app_name),color=Color.White,fontSize=20.sp,fontWeight=FontWeight.ExtraBold)
                                     Text("AJAY MOBILE SHOP · RAEBARELI",color=Color(0xffcadbff),fontSize=10.sp,letterSpacing=.7.sp,fontWeight=FontWeight.Bold)
                                 }
                                 IconButton(onClick=vm::refresh,enabled=!state.syncing) {
@@ -208,7 +209,7 @@ fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
                             Spacer(Modifier.height(12.dp))
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).clickable { screen="search" }.padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
                                 Glyph(R.drawable.ic_search,Brand,21)
-                                Text("Search Y20, A15, BLP923…",Modifier.weight(1f).padding(start=10.dp),color=Muted,fontSize=14.sp)
+                                Text("Search Y20, PCB, BLP923…",Modifier.weight(1f).padding(start=10.dp),color=Muted,fontSize=14.sp)
                                 Glyph(R.drawable.ic_arrow,Brand,16)
                             }
                             Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -289,7 +290,7 @@ fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
                                 TextButton(onClick={ openUrl(context,"tel:"+phone) }) { Text("Call "+phone) }
                             }
                             OutlinedButton(onClick={ openUrl(context,"https://whatsapp.com/channel/0029Vb9JVypDzgT84vHgL13P") },modifier=Modifier.fillMaxWidth()) { Text("WhatsApp Channel") }
-                            OutlinedButton(onClick={ openUrl(context,"https://instagram.com/prime_support_official") },modifier=Modifier.fillMaxWidth()) { Text("Instagram") }
+                            OutlinedButton(onClick={ openUrl(context,"https://www.instagram.com/combo_solution/") },modifier=Modifier.fillMaxWidth()) { Text("Instagram · @combo_solution") }
                             TextButton(onClick={screen="update"},modifier=Modifier.fillMaxWidth()){ Text("Check for updates · "+BuildConfig.VERSION_NAME) }
                         }
                     }
@@ -333,7 +334,7 @@ fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
                 }
             }
             "search" -> {
-                TopBar("Search parts",state.hits.size.toString()+" matching entries",back)
+                TopBar("Search parts",if (state.hits.size==1) "1 matching entry" else state.hits.size.toString()+" matching entries",back)
                 SearchBox(state.query,{ expanded=""; vm.updateQuery(it) },"Try Y20 folder or Samsung battery",true)
                 if(state.query.isBlank()) {
                     Text("Try a search",Modifier.padding(20.dp),fontWeight=FontWeight.SemiBold,color=Muted)
@@ -344,7 +345,7 @@ fun PrimeApp(vm: CatalogViewModel, updater: UpdateManager) {
             }
             "seller" -> SellerScreen(back,{ url -> openUrl(context,url) },cats.map { categoryLabel(it.name) })
             "update" -> {
-                TopBar("App update", "Prime Support · " + BuildConfig.VERSION_NAME, back)
+                TopBar("App update", "Combo Solution · " + BuildConfig.VERSION_NAME, back)
                 UpdateScreen(state, updateState, updater, vm::checkUpdate)
             }
 

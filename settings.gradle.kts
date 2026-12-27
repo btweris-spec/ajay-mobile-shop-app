@@ -20,5 +20,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AjayMobile"
+rootProject.name = "ComboSolution"
 include(":app")
