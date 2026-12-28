@@ -64,7 +64,9 @@ internal fun downloadRelease(
     var next = RELEASE_URL.toHttpUrl()
     repeat(6) {
         if (!trustedRelease(next)) throw UpdateProblem("Untrusted download link. Check for updates again.")
-        val call = calls.newCall(Request.Builder().url(next).header("Accept-Encoding", "identity").build())
+        val builder = Request.Builder().url(next).header("Accept-Encoding", "identity")
+        if (next.host == "rajmobile.shop") builder.header("X-Combo-Update", "1")
+        val call = calls.newCall(builder.build())
         onCall(call)
         call.execute().use { response ->
             if (response.isRedirect) {

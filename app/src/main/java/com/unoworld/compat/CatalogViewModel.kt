@@ -57,12 +57,25 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private var searching: Job? = null
     private var checking: Job? = null
 
+    private var firstOpen: Job? = null
+    private var firstOpenDone = false
     private var watcher: Job? = null
     private var refreshing = false
 
     fun startWatching() {
         if (watcher?.isActive == true) return
         checkUpdate()
+        if (!firstOpenDone && firstOpen?.isActive != true) {
+            firstOpen = viewModelScope.launch {
+                for (wait in listOf(0L, 30_000L, 120_000L)) {
+                    delay(wait)
+                    firstOpenDone = withContext(Dispatchers.IO) {
+                        runCatching { reportFirstOpen(getApplication(), client) }.getOrDefault(false)
+                    }
+                    if (firstOpenDone) break
+                }
+            }
+        }
         watcher = viewModelScope.launch {
             checkCatalog(false)
             while (isActive) {
@@ -73,6 +86,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopWatching() {
+        firstOpen?.cancel()
         watcher?.cancel()
         watcher = null
     }

@@ -292,6 +292,8 @@ fun ComboApp(vm: CatalogViewModel, updater: UpdateManager) {
                             OutlinedButton(onClick={ openUrl(context,"https://whatsapp.com/channel/0029Vb9JVypDzgT84vHgL13P") },modifier=Modifier.fillMaxWidth()) { Text("WhatsApp Channel") }
                             OutlinedButton(onClick={ openUrl(context,"https://www.instagram.com/combo_solution/") },modifier=Modifier.fillMaxWidth()) { Text("Instagram · @combo_solution") }
                             TextButton(onClick={screen="update"},modifier=Modifier.fillMaxWidth()){ Text("Check for updates · "+BuildConfig.VERSION_NAME) }
+                            Text("On first launch, the app sends a one-time random code to rajmobile.shop to count new installs. No device ID or search history is sent.",
+                                fontSize=12.sp,lineHeight=17.sp,color=Muted)
                         }
                     }
                 }
