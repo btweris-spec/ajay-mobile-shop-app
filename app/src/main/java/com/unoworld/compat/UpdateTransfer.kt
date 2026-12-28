@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 
 internal const val RELEASE_URL = "https://rajmobile.shop/api/app/latest"
@@ -57,10 +58,10 @@ internal fun copyUpdate(
     progress(bytes, total)
 }
 
-// A single GET follows the site's release redirect. Never pass a temporary URL to another app.
+// Hash as the private file is written so installation doesn't wait for another full disk pass.
 internal fun downloadRelease(
     calls: Call.Factory, file: File, onCall: (Call) -> Unit, progress: (Long, Long) -> Unit
-) {
+): String {
     var next = RELEASE_URL.toHttpUrl()
     repeat(6) {
         if (!trustedRelease(next)) throw UpdateProblem("Untrusted download link. Check for updates again.")
@@ -78,18 +79,22 @@ internal fun downloadRelease(
                 val total = body.contentLength()
                 if (total > 0 && file.parentFile!!.usableSpace < total * 2 + 4L * 1024 * 1024)
                     throw UpdateProblem("Free some phone storage, then tap Retry.")
-                file.outputStream().buffered().use { output ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestOutputStream(file.outputStream().buffered(64 * 1024), digest).use { output ->
                     copyUpdate(body.byteStream(), output, total, progress)
                 }
-                return
+                return digest.hex()
             }
         }
     }
     throw UpdateProblem("Too many redirects. Try again later.")
 }
 
-internal fun matchesChecksum(file: File, expected: String): Boolean {
+private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
+
+internal fun matchesChecksum(file: File, expected: String, justDownloaded: String? = null): Boolean {
     if (expected.isBlank()) return true
+    if (justDownloaded != null) return justDownloaded.equals(expected, ignoreCase = true)
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
         val buffer = ByteArray(64 * 1024)
@@ -99,7 +104,7 @@ internal fun matchesChecksum(file: File, expected: String): Boolean {
             digest.update(buffer, 0, n)
         }
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true)
+    return digest.hex().equals(expected, ignoreCase = true)
 }
 
 internal fun <T> releaseMatches(

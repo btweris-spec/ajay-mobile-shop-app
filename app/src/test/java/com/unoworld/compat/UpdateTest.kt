@@ -84,10 +84,16 @@ class UpdateTest {
                 else res.code(200).body("abc".toResponseBody())
                 res.build()
             }.build()
-            downloadRelease(client,path,{}){_,_->}
+            val digest = downloadRelease(client,path,{}){_,_->}
             assertEquals(listOf(RELEASE_URL,link,asset),seen)
             assertEquals("abc",path.readText())
-            assertTrue(matchesChecksum(path,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+            val expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            assertEquals(expected, digest)
+            assertTrue(matchesChecksum(path,expected,digest))
+            assertFalse(matchesChecksum(path,"0".repeat(64),digest))
+            assertTrue(matchesChecksum(path,expected))
+            path.appendText("!")
+            assertFalse(matchesChecksum(path,expected))
             assertFalse(matchesChecksum(path,"0".repeat(64)))
         } finally { path.delete() }
     }
@@ -112,5 +118,24 @@ class UpdateTest {
         assertTrue(installFailure(PackageInstaller.STATUS_FAILURE_STORAGE).contains("storage"))
         assertTrue(installFailure(PackageInstaller.STATUS_FAILURE_CONFLICT).contains("signature"))
         assertTrue(installFailure(PackageInstaller.STATUS_FAILURE_BLOCKED).contains("blocked"))
+        assertTrue(installFailure(PackageInstaller.STATUS_FAILURE_TIMEOUT).contains("Retry"))
+    }
+
+    @Test fun aSlowPhoneMustNotRestartAnActiveInstall() {
+        assertEquals(InstallAction.WAIT, installAction(44,43,true,false,true,1500))
+        assertEquals(InstallAction.CHECK, installAction(44,43,true,false,false,9000))
+        assertEquals(InstallAction.CHECK, installAction(44,43,true,false,false,180000))
+        assertEquals(InstallAction.LOST_PROMPT, installAction(44,43,true,false,true,31000))
+        assertEquals(InstallAction.CHECK, installAction(44,43,null,true,true,60000))
+    }
+
+    @Test fun missingCallbackNeedsRealVersionOrTwoMissingSessionChecks() {
+        assertEquals(InstallAction.WAIT, installAction(44,43,false,false,false,1200))
+        assertEquals(InstallAction.CLOSED, installAction(44,43,false,true,false,2400))
+        assertEquals(InstallAction.FINISHED, installAction(44,44,false,true,false,2400))
+        assertEquals(InstallAction.FINISHED, installAction(44,45,null,false,true,200))
+        assertEquals(InstallAction.CHECK, installAction(44,null,false,true,false,180000))
+        assertEquals(InstallAction.CHECK, installAction(44,43,null,true,false,180000))
+        assertNotEquals(InstallAction.FINISHED, installAction(0,43,true,false,false,50))
     }
 }

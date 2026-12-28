@@ -38,7 +38,9 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         manager.permissionReturned()
     }
-    val release = ui.release ?: catalog.updateAvailable
+    val release = if (ui.phase == UpdatePhase.ERROR) {
+        catalog.updateAvailable?.takeIf { it.versionCode > (ui.release?.versionCode ?: 0) } ?: ui.release
+    } else ui.release ?: catalog.updateAvailable
     val phase = ui.phase
     val idle = phase == UpdatePhase.IDLE
     val checking = idle && !catalog.updateChecked && !BuildConfig.DEBUG
@@ -50,6 +52,8 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         if (life == Lifecycle.State.RESUMED) {
             when (phase) {
                 UpdatePhase.READY -> manager.beginInstall()
+                UpdatePhase.ALLOW -> manager.permissionReturned(fromSettings = false)
+                UpdatePhase.INSTALL -> manager.checkInstall()
                 UpdatePhase.CONFIRM -> manager.confirm()?.let { prompt ->
                     try { context.startActivity(prompt) } catch (_: Exception) { manager.promptFailed() }
                 }
@@ -64,7 +68,9 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         phase == UpdatePhase.DOWNLOAD -> "Downloading update"
         phase == UpdatePhase.VERIFY -> "Checking the APK"
         phase == UpdatePhase.ALLOW -> "Allow app updates"
-        phase == UpdatePhase.INSTALL -> "Waiting for Android"
+        phase == UpdatePhase.STAGING -> "Preparing installation"
+        phase == UpdatePhase.WAIT -> "Opening Android installer"
+        phase == UpdatePhase.INSTALL -> "Installing with Android"
         busy -> "Preparing update"
         phase == UpdatePhase.DONE -> "Update installed"
         release != null -> "Update available"
@@ -75,7 +81,12 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         ui.message.isNotEmpty() -> ui.message
         phase == UpdatePhase.DOWNLOAD -> "You can use the catalog while this downloads."
         phase == UpdatePhase.VERIFY -> "Checking the version and signing certificate."
-        phase == UpdatePhase.INSTALL -> "Confirm the update in the Android window. You can keep your existing app data."
+        phase == UpdatePhase.STAGING -> "Download complete. Sending the verified APK to Android."
+        ui.canResetPrompt -> "No confirmation yet. You can wait or cancel setup and retry with the saved APK."
+        phase == UpdatePhase.WAIT -> "Your APK is verified. Tap Update when Android asks."
+        phase == UpdatePhase.INSTALL && ui.canCheck && ui.lastCheck == 0L -> "Waiting for Android to report the result. You can return to the catalog."
+        phase == UpdatePhase.INSTALL && ui.canCheck -> "Android is still processing the update. You can use the catalog while you wait. No need to download again."
+        phase == UpdatePhase.INSTALL -> "Confirm the update in the Android window. The app may close when installation finishes."
         busy -> "Please wait a moment."
         phase == UpdatePhase.DONE -> "Reopen Combo Solution to use this version."
         failed -> "Couldn’t check for updates. Check your internet and try again."
@@ -116,11 +127,33 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
                         LinearProgressIndicator(modifier = bar, color = Brand, trackColor = BrandLight)
                         Text(sizeLabel(ui.bytes) + " downloaded", color = Brand)
                     }
-                } else if (busy) LinearProgressIndicator(modifier = bar, color = Brand, trackColor = BrandLight)
+                } else if (busy) {
+                    val progress = ui.installProgress
+                    if (progress != null && progress < 1f) {
+                        LinearProgressIndicator(progress = { progress }, modifier = bar, color = Brand, trackColor = BrandLight)
+                        Text((if (phase == UpdatePhase.STAGING) "Preparing" else "Android installer") +
+                            " · " + (progress * 100).toInt() + "%", color = Brand, fontWeight = FontWeight.SemiBold)
+                    } else LinearProgressIndicator(modifier = bar, color = Brand, trackColor = BrandLight)
+                }
 
                 val button = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 val rounded = RoundedCornerShape(13.dp)
                 when {
+                    ui.canCheck -> {
+                        if (ui.lastCheck > 0) {
+                            val time = remember(ui.lastCheck) {
+                                java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+                                    .format(java.util.Date(ui.lastCheck))
+                            }
+                            Text("Status checked at " + time, color = Muted, fontSize = 13.sp)
+                        }
+                        OutlinedButton(onClick = manager::checkInstall, modifier = button, shape = rounded) {
+                            Text("Check install status")
+                        }
+                        if (ui.canResetPrompt) TextButton(onClick = manager::resetPrompt, modifier = Modifier.fillMaxWidth()) {
+                            Text("Cancel setup")
+                        }
+                    }
                     BuildConfig.DEBUG || busy -> Unit
                     phase == UpdatePhase.DOWNLOAD ->
                         OutlinedButton(onClick = manager::cancelDownload, modifier = button, shape = rounded) { Text("Cancel download") }

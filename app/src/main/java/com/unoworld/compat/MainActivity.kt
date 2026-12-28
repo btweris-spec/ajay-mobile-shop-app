@@ -65,10 +65,12 @@ class MainActivity : ComponentActivity() {
     private val updater: UpdateManager by viewModels()
     override fun onStart() {
         super.onStart()
+        updater.foreground(true)
         vm.startWatching()
     }
 
     override fun onStop() {
+        updater.foreground(false)
         vm.stopWatching()
         super.onStop()
     }
@@ -228,6 +230,9 @@ fun ComboApp(vm: CatalogViewModel, updater: UpdateManager) {
                             Text(when (updateState.phase) {
                                 UpdatePhase.DOWNLOAD -> "Downloading " + update.versionName + " · View progress"
                                 UpdatePhase.IDLE, UpdatePhase.ERROR -> "Update to " + update.versionName
+                                UpdatePhase.INSTALL -> "Installing " + update.versionName + " · View status"
+                                UpdatePhase.DONE -> "Updated to " + update.versionName
+                                UpdatePhase.ALLOW, UpdatePhase.READY, UpdatePhase.CONFIRM -> "Continue installation"
                                 else -> "View app update"
                             })
                         }

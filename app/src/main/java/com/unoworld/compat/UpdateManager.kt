@@ -10,6 +10,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -33,11 +34,17 @@ internal data class UpdateUi(
     val bytes: Long = 0L,
     val total: Long = -1L,
     val message: String = "",
-    val prompt: Intent? = null
+    val prompt: Intent? = null,
+    val installProgress: Float? = null,
+    val canCheck: Boolean = false,
+    val canResetPrompt: Boolean = false,
+    val lastCheck: Long = 0
 )
 
 private const val INSTALL_ACTION = "com.unoworld.compat.UPDATE_RESULT"
 private const val SESSION_KEY = "update_session"
+private const val TARGET_KEY = "target_code"
+private const val PROMPT_KEY = "prompt_opened"
 private data class InstallResult(val id: Int, val status: Int, val confirmation: Intent?)
 private val results = MutableStateFlow<InstallResult?>(null)
 
@@ -63,7 +70,23 @@ internal fun installFailure(status: Int) = when (status) {
     PackageInstaller.STATUS_FAILURE_CONFLICT -> "Android found a conflicting app or signature. Keep your installed app and contact support."
     PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "This version is incompatible with your phone."
     PackageInstaller.STATUS_FAILURE_INVALID -> "Android rejected this file. Tap Retry to download it again."
+    PackageInstaller.STATUS_FAILURE_TIMEOUT -> "Android timed out. Tap Retry to use the saved download."
     else -> "Android could not finish the update. Tap Retry."
+}
+
+internal enum class InstallAction { FINISHED, WAIT, CHECK, CLOSED, LOST_PROMPT }
+
+// A missing session is not proof of success. Allow the final callback to arrive
+// before offering another attempt. Never time out a running system installation.
+internal fun installAction(
+    target: Int, installed: Long?, sessionExists: Boolean?, missingTwice: Boolean,
+    waitingForPrompt: Boolean, elapsed: Long
+): InstallAction = when {
+    target > 0 && installed != null && installed >= target -> InstallAction.FINISHED
+    sessionExists == false && missingTwice && installed != null -> InstallAction.CLOSED
+    waitingForPrompt && elapsed >= 30_000 && sessionExists == true -> InstallAction.LOST_PROMPT
+    elapsed >= 8_000 -> InstallAction.CHECK
+    else -> InstallAction.WAIT
 }
 
 class UpdateManager(app: Application) : AndroidViewModel(app) {
@@ -73,15 +96,36 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
         .callTimeout(4, TimeUnit.MINUTES).build()
     private val pm = app.packageManager
     private val directory = File(app.cacheDir, "prime-updates")
+    private val tracking = app.getSharedPreferences("combo-install", Context.MODE_PRIVATE)
     private val current = MutableStateFlow(UpdateUi())
     internal val state = current.asStateFlow()
     @Volatile private var call: Call? = null
     private var task: Job? = null
-    private var timeout: Job? = null
+    private var observer: Job? = null
     private var sessionId = -1
+    private var startedAt = 0L
+    private var inForeground = false
     private fun apk(update: UpdateManifest) = File(directory, "release-" + update.versionCode + ".apk")
 
     init {
+        // Android can recreate the process while the installer is in front.
+        // Reattach to our committed session instead of starting another download.
+        val previous = tracking.getInt(SESSION_KEY, -1)
+        val target = tracking.getInt(TARGET_KEY, 0)
+        if (previous >= 0 && target > BuildConfig.VERSION_CODE && !BuildConfig.DEBUG) {
+            sessionId = previous
+            val pending = UpdateManifest(
+                tracking.getString("version","").orEmpty(), target, RELEASE_URL,
+                sha256 = tracking.getString("digest","").orEmpty(), available = true
+            )
+            current.value = UpdateUi(
+                if (tracking.getBoolean(PROMPT_KEY,false)) UpdatePhase.INSTALL else UpdatePhase.WAIT,
+                release = pending.takeIf { validRelease(it, BuildConfig.VERSION_CODE) }
+            )
+            startedAt = SystemClock.elapsedRealtime()
+        } else if (previous >= 0) {
+            tracking.edit().clear().apply()
+        }
         viewModelScope.launch {
             results.filterNotNull().collect { event ->
                 if (event.id == sessionId) handleResult(event)
@@ -97,12 +141,18 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     }
 
     private fun phase(next: UpdatePhase, message: String = "", prompt: Intent? = null) {
-        current.update { it.copy(phase = next, message = message, prompt = prompt) }
+        current.update { it.copy(phase = next, message = message, prompt = prompt,
+            installProgress = null, canCheck = false, canResetPrompt = false, lastCheck = 0) }
+    }
+
+    private fun clearSession() {
+        observer?.cancel()
+        if (sessionId >= 0) tracking.edit().clear().apply()
+        sessionId = -1
     }
 
     private fun fail(message: String) {
-        timeout?.cancel()
-        sessionId = -1
+        clearSession()
         phase(UpdatePhase.ERROR, message)
     }
 
@@ -124,7 +174,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                     val temp = File.createTempFile("fetch-", ".part", directory)
                     try {
                         phase(UpdatePhase.DOWNLOAD)
-                        downloadRelease(client, temp, { active ->
+                        val digest = downloadRelease(client, temp, { active ->
                             call = active
                             ensureActive()
                         }) { bytes, total ->
@@ -134,7 +184,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                         ensureActive()
                         phase(UpdatePhase.VERIFY)
                         if (!temp.renameTo(file)) throw UpdateProblem("Cannot save the update. Check free storage.")
-                        if (!verified(file, release)) {
+                        if (!verified(file, release, digest)) {
                             file.delete()
                             throw UpdateProblem("APK verification failed. Check for the latest version and try again.")
                         }
@@ -163,8 +213,9 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     }
 
     @Suppress("DEPRECATION")
-    private fun verified(file: File, release: UpdateManifest): Boolean {
-        if (!file.isFile || file.length() !in 1L..MAX_UPDATE_BYTES || !matchesChecksum(file, release.sha256)) return false
+    private fun verified(file: File, release: UpdateManifest, digest: String? = null): Boolean {
+        if (!file.isFile || file.length() !in 1L..MAX_UPDATE_BYTES ||
+            !matchesChecksum(file, release.sha256, digest)) return false
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
         val installed = pm.getPackageInfo(getApplication<Application>().packageName, flags)
@@ -175,15 +226,42 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
             archive.packageName, code, archive.versionName, archive.signers())
     }
 
-    internal fun permissionReturned() {
+    internal fun permissionReturned(fromSettings: Boolean = true) {
         if (current.value.phase != UpdatePhase.ALLOW) return
         if (canInstall()) phase(UpdatePhase.READY)
-        else phase(UpdatePhase.ALLOW, "Install permission is still off. Allow Combo Solution, then come back here.")
+        else if (fromSettings) phase(UpdatePhase.ALLOW, "Install permission is still off. Allow Combo Solution, then come back here.")
     }
 
     internal fun settingsFailed() = fail("Open the phone’s Install unknown apps settings and allow Combo Solution, then retry.")
-    internal fun promptFailed() = fail("Android could not open its install confirmation. Tap Retry.")
-    private fun canInstall() = Build.VERSION.SDK_INT < 26 || pm.canRequestPackageInstalls()
+    internal fun promptFailed() {
+        val id = sessionId
+        if (id < 0 || current.value.phase !in setOf(UpdatePhase.INSTALL,UpdatePhase.WAIT)) return
+        // This path is only used before Android has displayed a confirmation.
+        observer?.cancel()
+        current.update { it.copy(canCheck = false, canResetPrompt = false) }
+        viewModelScope.launch {
+            val closed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val installer = pm.packageInstaller
+                    val session = installer.getSessionInfo(id)
+                    if (session != null && session.installerPackageName == getApplication<Application>().packageName &&
+                        session.appPackageName == getApplication<Application>().packageName) installer.abandonSession(id)
+                }.isSuccess
+            }
+            if (sessionId != id || current.value.phase == UpdatePhase.CONFIRM) return@launch
+            if (closed) fail("Installation setup stopped. Tap Retry to use the saved APK.")
+            else {
+                tracking.edit().putBoolean(PROMPT_KEY,false).apply()
+                phase(UpdatePhase.WAIT)
+                watch(id)
+            }
+        }
+    }
+    internal fun resetPrompt() {
+        if (current.value.phase == UpdatePhase.WAIT && current.value.canResetPrompt &&
+            !tracking.getBoolean(PROMPT_KEY,false)) promptFailed()
+    }
+    private fun canInstall() = Build.VERSION.SDK_INT < 26 || runCatching { pm.canRequestPackageInstalls() }.getOrDefault(false)
 
     internal fun beginInstall() {
         if (current.value.phase != UpdatePhase.READY) return
@@ -207,15 +285,24 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                         setAppLabel(app.getString(R.string.app_name))
                         setAppIcon(android.graphics.BitmapFactory.decodeResource(app.resources, R.mipmap.ic_launcher))
                         setSize(file.length())
-                        if (Build.VERSION.SDK_INT >= 31)
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            setInstallScenario(PackageManager.INSTALL_SCENARIO_FAST)
                             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                        }
                     }
                     created = installer.createSession(params)
                     installer.openSession(created).use { session ->
                         session.openWrite("base.apk", 0, file.length()).use { output ->
-                            file.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                            val length = file.length()
+                            file.inputStream().use { input ->
+                                copyUpdate(input, output, length) { bytes, total ->
+                                    ensureActive()
+                                    current.update { it.copy(installProgress = bytes.toFloat() / total) }
+                                }
+                            }
                             session.fsync(output)
                         }
+                        session.setStagingProgress(1f)
                         ensureActive()
                         val context = getApplication<Application>()
                         val target = Intent(context, UpdateStatusReceiver::class.java)
@@ -224,6 +311,9 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                             (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                         val callback = PendingIntent.getBroadcast(context, created, target, flags)
+                        tracking.edit().putInt(SESSION_KEY,created).putInt(TARGET_KEY,release.versionCode)
+                            .putString("version",release.versionName).putString("digest",release.sha256)
+                            .putBoolean(PROMPT_KEY,false).apply()
                         withContext(Dispatchers.Main.immediate) {
                             sessionId = created
                             phase(UpdatePhase.WAIT)
@@ -247,34 +337,77 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun watch(id: Int) {
-        timeout?.cancel()
-        timeout = viewModelScope.launch {
-            delay(120_000)
-            if (sessionId == id) {
-                sessionId = -1
-                phase(UpdatePhase.ERROR, "No result from Android. Check for updates again before retrying.")
+    @Suppress("DEPRECATION")
+    private fun installedVersion(): Long {
+        val info = pm.getPackageInfo(getApplication<Application>().packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+    }
+
+    private fun watch(id: Int, now: Boolean = false) {
+        observer?.cancel()
+        if (!now) startedAt = SystemClock.elapsedRealtime()
+        if (!inForeground) return
+        observer = viewModelScope.launch {
+            val target = tracking.getInt(TARGET_KEY,0)
+            var previouslyMissing = false
+            if (!now) delay(1200)
+            while (isActive && sessionId == id) {
+                val (installed, session) = withContext(Dispatchers.IO) {
+                    runCatching { installedVersion() }.getOrNull() to
+                        runCatching { pm.packageInstaller.getSessionInfo(id) }
+                }
+                if (sessionId != id) return@launch
+                val own = session.getOrNull()?.takeIf {
+                    it.installerPackageName == getApplication<Application>().packageName
+                }
+                val exists = if (session.isSuccess) own != null else null
+                val waiting = current.value.phase == UpdatePhase.WAIT
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                when (val action = installAction(target,installed,exists,previouslyMissing,waiting,elapsed)) {
+                    InstallAction.FINISHED -> { clearSession(); phase(UpdatePhase.DONE); return@launch }
+                    InstallAction.CLOSED -> { fail("Android closed the installer. Tap Retry to use the saved APK."); return@launch }
+                    InstallAction.CHECK, InstallAction.WAIT, InstallAction.LOST_PROMPT -> {
+                        val progress = own?.progress?.takeIf { it > 0f && it <= 1f }
+                        current.update { it.copy(installProgress = progress, canCheck = action != InstallAction.WAIT,
+                            lastCheck = if (own != null) System.currentTimeMillis() else 0,
+                            canResetPrompt = action == InstallAction.LOST_PROMPT && !tracking.getBoolean(PROMPT_KEY,false)) }
+                    }
+                }
+                previouslyMissing = exists == false
+                delay(if (previouslyMissing) 1200 else if (elapsed < 10_000) 2000 else 5000)
             }
+        }
+    }
+
+    internal fun foreground(visible: Boolean) {
+        inForeground = visible
+        if (visible) checkInstall() else observer?.cancel()
+    }
+
+    internal fun checkInstall() {
+        if (sessionId >= 0 && current.value.phase in setOf(UpdatePhase.WAIT, UpdatePhase.INSTALL)) {
+            watch(sessionId, now = true)
         }
     }
 
     internal fun confirm(): Intent? {
         val intent = current.value.prompt ?: return null
         if (current.value.phase != UpdatePhase.CONFIRM) return null
+        tracking.edit().putBoolean(PROMPT_KEY,true).apply()
         phase(UpdatePhase.INSTALL)
         watch(sessionId)
         return intent
     }
 
     private fun handleResult(result: InstallResult) {
-        timeout?.cancel()
+        observer?.cancel()
         when (result.status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val intent = result.confirmation ?: return promptFailed()
                 phase(UpdatePhase.CONFIRM, prompt = intent)
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                sessionId = -1
+                clearSession()
                 phase(UpdatePhase.DONE)
             }
             else -> {
