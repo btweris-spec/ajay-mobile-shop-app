@@ -14,11 +14,17 @@ android {
         applicationId = "com.unoworld.compat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 44
-        versionName = "3.7.2"
+        versionCode = 45
+        versionName = "3.7.3"
     }
 
     buildFeatures { compose = true; buildConfig = true }
+
+    // Allow direct access to aligned DEX and native libraries in a standalone APK.
+    packaging {
+        dex { useLegacyPackaging = false }
+        jniLibs { useLegacyPackaging = false }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -231,6 +231,7 @@ fun ComboApp(vm: CatalogViewModel, updater: UpdateManager) {
                                 UpdatePhase.DOWNLOAD -> "Downloading " + update.versionName + " · View progress"
                                 UpdatePhase.IDLE, UpdatePhase.ERROR -> "Update to " + update.versionName
                                 UpdatePhase.INSTALL -> "Installing " + update.versionName + " · View status"
+                                UpdatePhase.PENDING -> "Installation pending · View status"
                                 UpdatePhase.DONE -> "Updated to " + update.versionName
                                 UpdatePhase.ALLOW, UpdatePhase.READY, UpdatePhase.CONFIRM -> "Continue installation"
                                 else -> "View app update"
@@ -353,7 +354,7 @@ fun ComboApp(vm: CatalogViewModel, updater: UpdateManager) {
             "seller" -> SellerScreen(back,{ url -> openUrl(context,url) },cats.map { categoryLabel(it.name) })
             "update" -> {
                 TopBar("App update", "Combo Solution · " + BuildConfig.VERSION_NAME, back)
-                UpdateScreen(state, updateState, updater, vm::checkUpdate)
+                UpdateScreen(state, updateState, updater, vm::checkUpdate, back)
             }
 
         }

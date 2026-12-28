@@ -31,7 +31,7 @@ import java.util.Locale
 private fun sizeLabel(bytes: Long) = String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
 
 @Composable
-internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager, check: () -> Unit) {
+internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager, check: () -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val life by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
@@ -42,6 +42,17 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         catalog.updateAvailable?.takeIf { it.versionCode > (ui.release?.versionCode ?: 0) } ?: ui.release
     } else ui.release ?: catalog.updateAvailable
     val phase = ui.phase
+    var confirmStop by remember(ui.canCancelIdle) { mutableStateOf(false) }
+    if (confirmStop && ui.canCancelIdle) {
+        AlertDialog(onDismissRequest = { confirmStop = false },
+            title = { Text("Stop this update request?") },
+            text = { Text("This keeps Combo Solution and your catalog. You can retry once Android closes the idle request.") },
+            confirmButton = { TextButton(onClick = {
+                confirmStop = false
+                manager.cancelIdleInstall()
+            }) { Text("Stop request") } },
+            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep waiting") } })
+    }
     val idle = phase == UpdatePhase.IDLE
     val checking = idle && !catalog.updateChecked && !BuildConfig.DEBUG
     val failed = phase == UpdatePhase.ERROR || (idle && catalog.checkFailed)
@@ -68,6 +79,8 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         phase == UpdatePhase.DOWNLOAD -> "Downloading update"
         phase == UpdatePhase.VERIFY -> "Checking the APK"
         phase == UpdatePhase.ALLOW -> "Allow app updates"
+        phase == UpdatePhase.PENDING -> "Installation already in progress"
+        ui.stalled -> "Installation is taking longer"
         phase == UpdatePhase.STAGING -> "Preparing installation"
         phase == UpdatePhase.WAIT -> "Opening Android installer"
         phase == UpdatePhase.INSTALL -> "Installing with Android"
@@ -82,7 +95,10 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
         phase == UpdatePhase.DOWNLOAD -> "You can use the catalog while this downloads."
         phase == UpdatePhase.VERIFY -> "Checking the version and signing certificate."
         phase == UpdatePhase.STAGING -> "Download complete. Sending the verified APK to Android."
+        phase == UpdatePhase.PENDING -> "Android already has a Combo Solution install. Check the installer or notifications. You can keep using the catalog without starting another update."
+        ui.canCancelIdle -> "Android reports this request is idle. Check for an open confirmation first. If there is none, you can stop the idle request and retry."
         ui.canResetPrompt -> "No confirmation yet. You can wait or cancel setup and retry with the saved APK."
+        ui.stalled -> "Android has reported no progress for over 90 seconds. Check for a confirmation or system notification. Keep using your catalog while Android finishes."
         phase == UpdatePhase.WAIT -> "Your APK is verified. Tap Update when Android asks."
         phase == UpdatePhase.INSTALL && ui.canCheck && ui.lastCheck == 0L -> "Waiting for Android to report the result. You can return to the catalog."
         phase == UpdatePhase.INSTALL && ui.canCheck -> "Android is still processing the update. You can use the catalog while you wait. No need to download again."
@@ -127,7 +143,7 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
                         LinearProgressIndicator(modifier = bar, color = Brand, trackColor = BrandLight)
                         Text(sizeLabel(ui.bytes) + " downloaded", color = Brand)
                     }
-                } else if (busy) {
+                } else if (busy && !ui.stalled) {
                     val progress = ui.installProgress
                     if (progress != null && progress < 1f) {
                         LinearProgressIndicator(progress = { progress }, modifier = bar, color = Brand, trackColor = BrandLight)
@@ -140,6 +156,7 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
                 val rounded = RoundedCornerShape(13.dp)
                 when {
                     ui.canCheck -> {
+                        Button(onClick = back, modifier = button, shape = rounded) { Text("Use catalog now") }
                         if (ui.lastCheck > 0) {
                             val time = remember(ui.lastCheck) {
                                 java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
@@ -152,6 +169,16 @@ internal fun UpdateScreen(catalog: UiState, ui: UpdateUi, manager: UpdateManager
                         }
                         if (ui.canResetPrompt) TextButton(onClick = manager::resetPrompt, modifier = Modifier.fillMaxWidth()) {
                             Text("Cancel setup")
+                        }
+                        if (ui.canCancelIdle) OutlinedButton(onClick = { confirmStop = true }, modifier = button, shape = rounded) {
+                            Text("Stop idle update")
+                        }
+                        if (ui.stalled || phase == UpdatePhase.PENDING) {
+                            Text("Check the installed version in App info. Keep the app and its data.",color = Muted,fontSize = 14.sp)
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + context.packageName))) }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Open app info") }
                         }
                     }
                     BuildConfig.DEBUG || busy -> Unit

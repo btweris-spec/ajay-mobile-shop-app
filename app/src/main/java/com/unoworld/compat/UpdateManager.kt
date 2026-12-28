@@ -25,7 +25,7 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 internal enum class UpdatePhase {
-    IDLE, DOWNLOAD, VERIFY, READY, ALLOW, STAGING, WAIT, CONFIRM, INSTALL, ERROR, DONE
+    IDLE, DOWNLOAD, VERIFY, READY, ALLOW, STAGING, WAIT, CONFIRM, INSTALL, PENDING, ERROR, DONE
 }
 
 internal data class UpdateUi(
@@ -38,6 +38,8 @@ internal data class UpdateUi(
     val installProgress: Float? = null,
     val canCheck: Boolean = false,
     val canResetPrompt: Boolean = false,
+    val stalled: Boolean = false,
+    val canCancelIdle: Boolean = false,
     val lastCheck: Long = 0
 )
 
@@ -45,6 +47,8 @@ private const val INSTALL_ACTION = "com.unoworld.compat.UPDATE_RESULT"
 private const val SESSION_KEY = "update_session"
 private const val TARGET_KEY = "target_code"
 private const val PROMPT_KEY = "prompt_opened"
+private class AlreadyInstalling : Exception()
+private val setupLock = Any()
 private data class InstallResult(val id: Int, val status: Int, val confirmation: Intent?)
 private val results = MutableStateFlow<InstallResult?>(null)
 
@@ -104,6 +108,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     private var observer: Job? = null
     private var sessionId = -1
     private var startedAt = 0L
+    private val monitor = InstallProgress()
     private var inForeground = false
     private fun apk(update: UpdateManifest) = File(directory, "release-" + update.versionCode + ".apk")
 
@@ -142,11 +147,13 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
 
     private fun phase(next: UpdatePhase, message: String = "", prompt: Intent? = null) {
         current.update { it.copy(phase = next, message = message, prompt = prompt,
-            installProgress = null, canCheck = false, canResetPrompt = false, lastCheck = 0) }
+            installProgress = null, canCheck = false, canResetPrompt = false, lastCheck = 0,
+            stalled = false, canCancelIdle = false) }
     }
 
     private fun clearSession() {
         observer?.cancel()
+        monitor.reset()
         if (sessionId >= 0) tracking.edit().clear().apply()
         sessionId = -1
     }
@@ -154,6 +161,37 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     private fun fail(message: String) {
         clearSession()
         phase(UpdatePhase.ERROR, message)
+    }
+
+    private fun guardInstall(installer: PackageInstaller) {
+        if (hasPendingInstall(installer, getApplication<Application>().packageName)) throw AlreadyInstalling()
+    }
+
+    private fun showPending() {
+        current.update { it.copy(phase = UpdatePhase.PENDING, canCheck = true,
+            installProgress = null, lastCheck = System.currentTimeMillis()) }
+    }
+
+    // Rechecking an earlier or browser-initiated install must never trigger another download.
+    private fun checkPending() {
+        if (task?.isActive == true) return
+        task = viewModelScope.launch {
+            val target = current.value.release?.versionCode ?: return@launch
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    when {
+                        installedVersion() >= target -> UpdatePhase.DONE
+                        hasPendingInstall(pm.packageInstaller, getApplication<Application>().packageName) -> UpdatePhase.PENDING
+                        else -> UpdatePhase.IDLE
+                    }
+                }.getOrDefault(UpdatePhase.PENDING)
+            }
+            when (next) {
+                UpdatePhase.DONE -> phase(next)
+                UpdatePhase.IDLE -> current.value = UpdateUi()
+                else -> showPending()
+            }
+        }
     }
 
     internal fun download(release: UpdateManifest) {
@@ -166,6 +204,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
         task = viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    guardInstall(pm.packageInstaller)
                     if (!directory.isDirectory && !directory.mkdirs()) throw UpdateProblem("Cannot save this update. Check free storage.")
                     val file = apk(release)
                     if (file.exists() && verified(file, release)) return@withContext
@@ -195,6 +234,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                 phase(UpdatePhase.READY)
             } catch (e: Exception) {
                 if (!isActive || e is CancellationException) current.value = UpdateUi()
+                else if (e is AlreadyInstalling) showPending()
                 else fail(when (e) {
                     is UpdateProblem -> e.message ?: "Download failed. Tap Retry."
                     is SocketTimeoutException -> "Download timed out. Check your connection and tap Retry."
@@ -233,7 +273,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun settingsFailed() = fail("Open the phone’s Install unknown apps settings and allow Combo Solution, then retry.")
-    internal fun promptFailed() {
+    internal fun promptFailed(onlyIfIdle: Boolean = false) {
         val id = sessionId
         if (id < 0 || current.value.phase !in setOf(UpdatePhase.INSTALL,UpdatePhase.WAIT)) return
         // This path is only used before Android has displayed a confirmation.
@@ -243,10 +283,16 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
             val closed = withContext(Dispatchers.IO) {
                 runCatching {
                     val installer = pm.packageInstaller
-                    val session = installer.getSessionInfo(id)
-                    if (session != null && session.installerPackageName == getApplication<Application>().packageName &&
-                        session.appPackageName == getApplication<Application>().packageName) installer.abandonSession(id)
-                }.isSuccess
+                    val session = installer.getSessionInfo(id) ?: return@runCatching true
+                    val appId = getApplication<Application>().packageName
+                    if (session.installerPackageName != appId || session.appPackageName != appId ||
+                        tracking.getInt(SESSION_KEY,-1) != id ||
+                        (onlyIfIdle && (session.isActive || tracking.getBoolean(PROMPT_KEY,false)))) {
+                        return@runCatching false
+                    }
+                    installer.abandonSession(id)
+                    installer.getSessionInfo(id) == null
+                }.getOrDefault(false)
             }
             if (sessionId != id || current.value.phase == UpdatePhase.CONFIRM) return@launch
             if (closed) fail("Installation setup stopped. Tap Retry to use the saved APK.")
@@ -259,7 +305,36 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     }
     internal fun resetPrompt() {
         if (current.value.phase == UpdatePhase.WAIT && current.value.canResetPrompt &&
-            !tracking.getBoolean(PROMPT_KEY,false)) promptFailed()
+            !tracking.getBoolean(PROMPT_KEY,false)) promptFailed(onlyIfIdle = true)
+    }
+
+    // Only by explicit tap, only after a sustained idle period. Don't interfere with
+    // an active Android installer, a different package, or a browser's install.
+    internal fun cancelIdleInstall() {
+        val id = sessionId
+        if (current.value.phase != UpdatePhase.INSTALL || !current.value.canCancelIdle ||
+            tracking.getInt(SESSION_KEY,-1) != id || id < 0 || task?.isActive == true) return
+        observer?.cancel()
+        current.update { it.copy(canCancelIdle = false, canCheck = false) }
+        task = viewModelScope.launch {
+            val appId = getApplication<Application>().packageName
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val installer = pm.packageInstaller
+                    val info = installer.getSessionInfo(id) ?: return@runCatching
+                    if (info.installerPackageName == appId && info.appPackageName == appId &&
+                        tracking.getInt(SESSION_KEY,-1) == id &&
+                        monitor.mayCancel(id,info.progress,info.isActive,SystemClock.elapsedRealtime())) {
+                        installer.abandonSession(id)
+                    }
+                }
+            }
+            // Wait for a callback or a confirmed closed session before allowing Retry.
+            if (sessionId == id && current.value.phase == UpdatePhase.INSTALL) {
+                monitor.reset()
+                checkInstall()
+            }
+        }
     }
     private fun canInstall() = Build.VERSION.SDK_INT < 26 || runCatching { pm.canRequestPackageInstalls() }.getOrDefault(false)
 
@@ -290,7 +365,10 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                         }
                     }
-                    created = installer.createSession(params)
+                    synchronized(setupLock) {
+                        guardInstall(installer)
+                        created = installer.createSession(params)
+                    }
                     installer.openSession(created).use { session ->
                         session.openWrite("base.apk", 0, file.length()).use { output ->
                             val length = file.length()
@@ -324,7 +402,8 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: Exception) {
-                if (isActive && !committed) fail(when (e) {
+                if (e is AlreadyInstalling) showPending()
+                else if (isActive && !committed) fail(when (e) {
                     is SecurityException -> "Android did not allow installation. Check permission and tap Retry."
                     is UpdateProblem -> e.message ?: "Update file unavailable. Tap Retry."
                     else -> "Could not prepare the update. Check free storage and tap Retry."
@@ -345,7 +424,10 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
 
     private fun watch(id: Int, now: Boolean = false) {
         observer?.cancel()
-        if (!now) startedAt = SystemClock.elapsedRealtime()
+        if (!now) {
+            startedAt = SystemClock.elapsedRealtime()
+            monitor.reset()
+        }
         if (!inForeground) return
         observer = viewModelScope.launch {
             val target = tracking.getInt(TARGET_KEY,0)
@@ -358,7 +440,8 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                 }
                 if (sessionId != id) return@launch
                 val own = session.getOrNull()?.takeIf {
-                    it.installerPackageName == getApplication<Application>().packageName
+                    it.installerPackageName == getApplication<Application>().packageName &&
+                        (it.appPackageName == null || it.appPackageName == getApplication<Application>().packageName)
                 }
                 val exists = if (session.isSuccess) own != null else null
                 val waiting = current.value.phase == UpdatePhase.WAIT
@@ -368,9 +451,15 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
                     InstallAction.CLOSED -> { fail("Android closed the installer. Tap Retry to use the saved APK."); return@launch }
                     InstallAction.CHECK, InstallAction.WAIT, InstallAction.LOST_PROMPT -> {
                         val progress = own?.progress?.takeIf { it > 0f && it <= 1f }
+                        val time = SystemClock.elapsedRealtime()
+                        val stalled = monitor.observe(id, own?.progress, own?.isActive, time)
                         current.update { it.copy(installProgress = progress, canCheck = action != InstallAction.WAIT,
                             lastCheck = if (own != null) System.currentTimeMillis() else 0,
-                            canResetPrompt = action == InstallAction.LOST_PROMPT && !tracking.getBoolean(PROMPT_KEY,false)) }
+                            stalled = stalled,
+                            canCancelIdle = !waiting && own != null && own.appPackageName == getApplication<Application>().packageName &&
+                                monitor.mayCancel(id,own.progress,own.isActive,time),
+                            canResetPrompt = action == InstallAction.LOST_PROMPT && own?.isActive == false &&
+                                !tracking.getBoolean(PROMPT_KEY,false)) }
                     }
                 }
                 previouslyMissing = exists == false
@@ -385,6 +474,7 @@ class UpdateManager(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun checkInstall() {
+        if (current.value.phase == UpdatePhase.PENDING) return checkPending()
         if (sessionId >= 0 && current.value.phase in setOf(UpdatePhase.WAIT, UpdatePhase.INSTALL)) {
             watch(sessionId, now = true)
         }

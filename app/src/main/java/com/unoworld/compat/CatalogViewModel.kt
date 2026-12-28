@@ -16,6 +16,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 @Serializable data class RevisionInfo(val revision:Long)
+internal const val BUNDLED_REVISION = 36L
 @Serializable data class CatalogResponse(val catalog: Catalog, val revision: Long = 0)
 @Serializable data class Catalog(val categories: List<ModelCategory>)
 @Serializable data class ModelCategory(val name: String, val brands: List<ModelBrand> = emptyList())
@@ -119,9 +120,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
           try {
             if (current == null) {
                 val first = withContext(Dispatchers.IO) {
-                    runCatching { parseResponse(cache.readFully().decodeToString()) }.getOrElse {
+                    runCatching { parseResponse(cache.readFully().decodeToString()) }.getOrNull()
+                        ?.takeIf { it.revision >= BUNDLED_REVISION } ?: run {
                         val seed = getApplication<Application>().assets.open("catalog.json").bufferedReader().use { it.readText() }
-                        Snapshot(json.decodeFromString<Catalog>(seed).cleaned(),0)
+                        Snapshot(json.decodeFromString<Catalog>(seed).cleaned(),BUNDLED_REVISION)
                     }
                 }
                 display(first,false)
